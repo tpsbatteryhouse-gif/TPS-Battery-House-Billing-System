@@ -608,6 +608,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                 onNewInvoice={handleStartNewInvoice}
                 onOpenInvoice={handleOpenInvoiceInEditor}
                 onViewAllInvoices={() => setActiveView('invoices')}
+                onNavigateToCatalog={() => setActiveView('catalog')}
+                onNavigateToCustomers={() => setActiveView('customers')}
               />
             )}
 
