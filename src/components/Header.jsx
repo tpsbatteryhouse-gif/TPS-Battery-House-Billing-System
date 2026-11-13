@@ -192,7 +192,7 @@ export default function Header({
             }`}
           >
             <Package className="w-3.5 h-3.5" />
-            <span>Catalog</span>
+            <span>Items</span>
           </button>
 
           <button

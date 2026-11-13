@@ -884,6 +884,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                   setActiveView('editor');
                 }}
                 onNavigateToEditor={() => setActiveView('editor')}
+                onBackToDashboard={() => setActiveView('dashboard')}
               />
             )}
 
