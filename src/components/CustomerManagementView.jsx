@@ -295,7 +295,7 @@ export default function CustomerManagementView({
               Customers
             </h1>
             <div className="mt-1.5 text-base sm:text-lg text-[#A8A294]">
-              You have {pluralize(allCount, 'customer', 'customers')}. Tap "Make a Bill" to sell to one.
+              You have {allCount} customers so far. Tap "Make a Bill" to sell to one.
             </div>
           </div>
 
@@ -614,7 +614,15 @@ export default function CustomerManagementView({
               No customers found. Try a different word, or pick All.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+            <div
+              className="w-full"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+                gap: '20px',
+                alignItems: 'stretch',
+              }}
+            >
               {filteredCustomers.map((cust) => {
                 const isBiz = isCustomerBusiness(cust);
                 const gstVal = cust.gstin || cust.gst || '';

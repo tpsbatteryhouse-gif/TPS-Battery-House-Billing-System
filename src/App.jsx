@@ -12,6 +12,7 @@ import BusinessSettingsModal from './components/BusinessSettingsModal';
 import ProductCatalogView from './components/ProductCatalogView';
 import CustomerManagementView from './components/CustomerManagementView';
 import StaffManagementView from './components/StaffManagementView';
+import SettingsView from './components/SettingsView';
 import { getSampleInvoiceData, createEmptyInvoice } from './utils/defaults';
 import {
   PRODUCT_CATEGORIES,
@@ -935,6 +936,17 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
             {activeView === 'staff' && (
               <StaffManagementView
                 business={business}
+                onBackToDashboard={() => setActiveView('dashboard')}
+              />
+            )}
+
+            {/* VIEW 7: STORE SETTINGS & CONFIGURATION */}
+            {activeView === 'settings' && (
+              <SettingsView
+                business={business}
+                setBusiness={setBusiness}
+                onSave={onSaveBusinessSettings}
+                syncStatus={settingsSyncStatus}
                 onBackToDashboard={() => setActiveView('dashboard')}
               />
             )}

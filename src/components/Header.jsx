@@ -98,9 +98,9 @@ export default function Header({
     {
       id: 'settings',
       label: 'Settings',
-      isActive: false,
+      isActive: activeView === 'settings',
       onClick: () => {
-        if (onOpenSettings) onOpenSettings();
+        setActiveView('settings');
       },
     },
   ];
@@ -175,19 +175,17 @@ export default function Header({
                       </button>
                     )}
 
-                    {onOpenSettings && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsDropdownOpen(false);
-                          onOpenSettings();
-                        }}
-                        className="w-full px-4 py-2 text-left text-[#F2EFE9] hover:bg-[#20262E] flex items-center gap-2.5 transition-colors text-sm"
-                      >
-                        <SettingsIcon className="w-4 h-4 text-[#A8A294]" />
-                        <span>Store Settings</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDropdownOpen(false);
+                        setActiveView('settings');
+                      }}
+                      className="w-full px-4 py-2 text-left text-[#F2EFE9] hover:bg-[#20262E] flex items-center gap-2.5 transition-colors text-sm"
+                    >
+                      <SettingsIcon className="w-4 h-4 text-[#A8A294]" />
+                      <span>Store Settings</span>
+                    </button>
                   </div>
 
                   <div className="py-1">
