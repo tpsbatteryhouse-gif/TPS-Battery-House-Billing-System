@@ -1,29 +1,16 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Users,
-  UserCheck,
-  Search,
-  Filter,
+  Check,
+  Copy,
+  AlertTriangle,
   RefreshCw,
   Plus,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  History,
-  Shield,
-  Copy,
-  Check,
-  UserX,
-  UserMinus,
-  Mail,
+  ArrowLeft,
+  X,
 } from 'lucide-react';
-import { useAuth } from '../context/useAuth';
-import { DEFAULT_BUSINESS_ID } from '../context/authConstants';
-import {
-  ROLES,
-  ACCOUNT_STATUS,
-  ROLE_CONFIG,
-} from '../utils/permissions';
+import { useAuth } from '../context/useAuth.js';
+import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
+import { ROLES, ACCOUNT_STATUS } from '../utils/permissions.js';
 import {
   listStaffMembers,
   listPendingRegistrations,
@@ -33,17 +20,17 @@ import {
   updateStaffStatus,
   registerStaffMemberDirectly,
   listStaffAuditLogs,
-  migrateStaffMemberUid,
   removeStaffMember,
   getPrimaryAdminConfig,
-} from '../firebase/services/staffService';
+  normalizeEmail,
+} from '../firebase/services/staffService.js';
 
-export default function StaffManagementView({ business }) {
+export default function StaffManagementView({ business, onBackToDashboard }) {
   const { user } = useAuth();
   const businessId = business?.id || DEFAULT_BUSINESS_ID;
 
-  // Active Tab: 'directory' | 'pending' | 'audit'
-  const [activeTab, setActiveTab] = useState('directory');
+  // Active section tab: 'team' | 'requests' | 'log'
+  const [activeTab, setActiveTab] = useState('team');
 
   // Datasets
   const [staffList, setStaffList] = useState([]);
@@ -51,40 +38,28 @@ export default function StaffManagementView({ business }) {
   const [auditLogs, setAuditLogs] = useState([]);
   const [primaryAdminUid, setPrimaryAdminUid] = useState(null);
 
-  // Loading & Error States
+  // Loading & Action States
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Search & Filters for Directory
-  const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-
-  // Modals
-  const [roleModalMember, setRoleModalMember] = useState(null);
-  const [selectedNewRole, setSelectedNewRole] = useState(ROLES.CASHIER);
-
-  const [statusModalMember, setStatusModalMember] = useState(null);
-  const [removeModalMember, setRemoveModalMember] = useState(null);
-
-  const [approveModalReq, setApproveModalReq] = useState(null);
-  const [approveRole, setApproveRole] = useState(ROLES.CASHIER);
-
-  const [rejectModalReq, setRejectModalReq] = useState(null);
-  const [rejectionReason, setRejectionReason] = useState('');
-
-  const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
-  const [newStaffForm, setNewStaffForm] = useState({
-    uid: '',
-    email: '',
-    displayName: '',
-    role: ROLES.CASHIER,
-  });
-
+  // Interactive Card Expansion / Inline Confirmation States
+  const [openId, setOpenId] = useState(''); // UID with details expanded
+  const [confirmId, setConfirmId] = useState(''); // UID with inline remove confirmation
+  const [roleEditId, setRoleEditId] = useState(''); // UID with inline role editor
+  const [roleDraft, setRoleDraft] = useState('manager'); // 'manager' | 'admin'
   const [copiedUid, setCopiedUid] = useState(null);
+
+  // Add Staff Member Form State
+  const [formOpen, setFormOpen] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    role: 'manager', // 'manager' | 'admin'
+  });
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -92,13 +67,14 @@ export default function StaffManagementView({ business }) {
   };
 
   const handleCopy = (uid) => {
+    if (!uid) return;
     navigator.clipboard.writeText(uid);
     setCopiedUid(uid);
     setTimeout(() => setCopiedUid(null), 2000);
   };
 
   /**
-   * Load all staff management datasets
+   * Load all staff administration datasets
    */
   const loadData = useCallback(async () => {
     try {
@@ -108,9 +84,9 @@ export default function StaffManagementView({ business }) {
         listStaffAuditLogs(businessId, 100),
         getPrimaryAdminConfig(businessId),
       ]);
-      setStaffList(members);
-      setPendingList(pending);
-      setAuditLogs(logs);
+      setStaffList(members || []);
+      setPendingList(pending || []);
+      setAuditLogs(logs || []);
       if (adminCfg?.primaryAdminUid) {
         setPrimaryAdminUid(adminCfg.primaryAdminUid);
       }
@@ -141,1295 +117,973 @@ export default function StaffManagementView({ business }) {
     await loadData();
   };
 
-  // Pending count for badge
+  // Helper date formatters matching template: "7 Nov 2026" / "10 Nov 2026, 10:35 pm"
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  const formatDate = (isoOrTs) => {
+    if (!isoOrTs) return 'a date we do not know';
+    try {
+      const d = isoOrTs.toDate ? isoOrTs.toDate() : new Date(isoOrTs);
+      if (isNaN(d.getTime())) return 'a date we do not know';
+      return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    } catch {
+      return 'a date we do not know';
+    }
+  };
+
+  const formatDateTime = (isoOrTs) => {
+    if (!isoOrTs) return 'Just now';
+    try {
+      const d = isoOrTs.toDate ? isoOrTs.toDate() : new Date(isoOrTs);
+      if (isNaN(d.getTime())) return 'Just now';
+      const h = d.getHours();
+      const mm = ('0' + d.getMinutes()).slice(-2);
+      const ampm = h < 12 ? 'am' : 'pm';
+      const displayHours = (h % 12) || 12;
+      return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${displayHours}:${mm} ${ampm}`;
+    } catch {
+      return 'Just now';
+    }
+  };
+
+  const getInitials = (name) => {
+    if (!name) return '?';
+    return (
+      name
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w.charAt(0).toUpperCase())
+        .join('') || '?'
+    );
+  };
+
+  // Roles styling metadata
+  const ROLE_CONFIGS = {
+    admin: { label: 'Administrator', fg: '#FFC857', bg: '#2A2210', note: 'Full access' },
+    manager: { label: 'Manager', fg: '#5BC0FF', bg: '#10263A', note: 'Everyday shop work' },
+    cashier: { label: 'Cashier', fg: '#D8D2C4', bg: '#262B33', note: 'Billing & counter work' },
+  };
+
+  // Pending count for tab badge
   const pendingCount = useMemo(() => {
     return pendingList.filter((r) => r.status === 'pending').length;
   }, [pendingList]);
 
-  // Filtered staff members
-  const filteredStaff = useMemo(() => {
-    return staffList.filter((st) => {
-      const q = searchQuery.toLowerCase().trim();
-      const matchSearch =
-        !q ||
-        (st.displayName && st.displayName.toLowerCase().includes(q)) ||
-        (st.email && st.email.toLowerCase().includes(q)) ||
-        (st.uid && st.uid.toLowerCase().includes(q));
-
-      const matchRole = roleFilter === 'ALL' || st.role === roleFilter;
-      const matchStatus = statusFilter === 'ALL' || st.status === statusFilter;
-
-      return matchSearch && matchRole && matchStatus;
-    });
-  }, [staffList, searchQuery, roleFilter, statusFilter]);
-
-  /**
-   * Role change submission
-   */
-  const handleConfirmRoleChange = async () => {
-    if (!roleModalMember) return;
-    setActionLoading(true);
-    try {
-      await updateStaffRole(businessId, roleModalMember.uid, selectedNewRole, {
-        uid: user.uid,
-        email: user.email,
-      });
-      showToast(`Updated ${roleModalMember.displayName}'s role to ${ROLE_CONFIG[selectedNewRole]?.label || selectedNewRole}`);
-      setRoleModalMember(null);
-      await loadData();
-    } catch (err) {
-      console.error('Role update error:', err);
-      alert(`Role change failed: ${err.message}`);
-    } finally {
-      setActionLoading(false);
-    }
+  // Pluralization helper
+  const pluralize = (count, singular, plural) => {
+    return `${count} ${count === 1 ? singular : plural}`;
   };
 
-  /**
-   * Account status toggle submission
-   */
-  const handleConfirmStatusToggle = async () => {
-    if (!statusModalMember) return;
-    setActionLoading(true);
-    const newStatus =
-      statusModalMember.status === ACCOUNT_STATUS.ACTIVE
-        ? ACCOUNT_STATUS.DISABLED
-        : ACCOUNT_STATUS.ACTIVE;
+  // -------------------------------------------------------------
+  // Add Staff Member Handler
+  // -------------------------------------------------------------
+  const handleSaveNewStaff = async () => {
+    const name = form.name.trim();
+    const email = normalizeEmail(form.email);
+
+    if (!name) {
+      setFormError('Please type the name.');
+      return;
+    }
+    if (!email || email.indexOf('@') < 1 || email.indexOf('.') < 0) {
+      setFormError('Please type a correct email. Example: ravi@gmail.com');
+      return;
+    }
+    if (staffList.some((m) => normalizeEmail(m.email) === email)) {
+      setFormError('This email is already in your team.');
+      return;
+    }
 
     try {
-      await updateStaffStatus(businessId, statusModalMember.uid, newStatus, {
-        uid: user.uid,
-        email: user.email,
-      });
-      showToast(
-        newStatus === ACCOUNT_STATUS.DISABLED
-          ? `Account for ${statusModalMember.displayName} has been deactivated.`
-          : `Account for ${statusModalMember.displayName} has been reactivated.`
+      setActionLoading(true);
+      setFormError('');
+
+      // Check if this email already submitted a pending registration request
+      const existingPending = pendingList.find(
+        (p) => normalizeEmail(p.email) === email && p.status === 'pending'
       );
-      setStatusModalMember(null);
+
+      if (existingPending) {
+        // Approve their existing pending registration with the chosen role
+        await approveStaffMember(businessId, existingPending.uid, form.role, user);
+        showToast(`Approved and added "${name}" as ${ROLE_CONFIGS[form.role]?.label || form.role}.`);
+      } else {
+        // Direct member provisioning
+        const newUid = `staff_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+        await registerStaffMemberDirectly(
+          businessId,
+          {
+            uid: newUid,
+            email,
+            displayName: name,
+            role: form.role,
+          },
+          user
+        );
+        showToast(`Added "${name}" to the team.`);
+      }
+
+      setFormOpen(false);
+      setForm({ name: '', email: '', role: 'manager' });
+      setActiveTab('team');
       await loadData();
     } catch (err) {
-      console.error('Status toggle error:', err);
-      alert(`Status modification failed: ${err.message}`);
+      console.error('[StaffManagementView] Add staff member failed:', err);
+      setFormError(err.message || 'Failed to add staff member. Please try again.');
     } finally {
       setActionLoading(false);
     }
   };
 
-  /**
-   * Permanent staff removal submission
-   */
-  const handleConfirmRemoval = async () => {
-    if (!removeModalMember) return;
-    setActionLoading(true);
+  // -------------------------------------------------------------
+  // Change Role Handler
+  // -------------------------------------------------------------
+  const handleSaveRole = async (targetMember) => {
+    if (!targetMember) return;
     try {
-      await removeStaffMember(businessId, removeModalMember.uid, {
-        uid: user.uid,
-        email: user.email,
-      });
-      showToast(`Staff member ${removeModalMember.displayName || removeModalMember.email} has been permanently removed from the project.`);
-      setRemoveModalMember(null);
+      setActionLoading(true);
+      await updateStaffRole(businessId, targetMember.uid, roleDraft, user);
+      showToast(`Changed role for "${targetMember.displayName || targetMember.email}" to ${ROLE_CONFIGS[roleDraft]?.label || roleDraft}.`);
+      setRoleEditId('');
       await loadData();
     } catch (err) {
-      console.error('Staff removal error:', err);
-      alert(`Staff removal failed: ${err.message}`);
+      console.error('[StaffManagementView] Role update failed:', err);
+      alert(`Could not change role: ${err.message}`);
     } finally {
       setActionLoading(false);
     }
   };
 
-  /**
-   * Approve registration request
-   */
-  const handleConfirmApproval = async () => {
-    if (!approveModalReq) return;
-    setActionLoading(true);
+  // -------------------------------------------------------------
+  // Toggle Status Handler (Active <-> Disabled)
+  // -------------------------------------------------------------
+  const handleToggleStatus = async (targetMember) => {
+    if (!targetMember) return;
+    const isCurrentlyActive = targetMember.status === ACCOUNT_STATUS.ACTIVE;
+    const newStatus = isCurrentlyActive ? ACCOUNT_STATUS.DISABLED : ACCOUNT_STATUS.ACTIVE;
+
     try {
-      await approveStaffMember(businessId, approveModalReq.uid, approveRole, {
-        uid: user.uid,
-        email: user.email,
-      });
-      showToast(`Approved ${approveModalReq.displayName || approveModalReq.email} as ${ROLE_CONFIG[approveRole]?.label || approveRole}`);
-      setApproveModalReq(null);
+      setActionLoading(true);
+      await updateStaffStatus(businessId, targetMember.uid, newStatus, user);
+      showToast(
+        isCurrentlyActive
+          ? `Switched off access for "${targetMember.displayName || targetMember.email}".`
+          : `Switched on access for "${targetMember.displayName || targetMember.email}".`
+      );
       await loadData();
     } catch (err) {
-      console.error('Staff approval error:', err);
-      alert(`Staff approval failed: ${err.message}`);
+      console.error('[StaffManagementView] Status toggle failed:', err);
+      alert(`Could not update status: ${err.message}`);
     } finally {
       setActionLoading(false);
     }
   };
 
-  /**
-   * Reject registration request
-   */
-  const handleConfirmRejection = async () => {
-    if (!rejectModalReq) return;
-    setActionLoading(true);
+  // -------------------------------------------------------------
+  // Remove Member Handler
+  // -------------------------------------------------------------
+  const handleConfirmRemove = async (targetMember) => {
+    if (!targetMember) return;
     try {
+      setActionLoading(true);
+      await removeStaffMember(
+        businessId,
+        targetMember.uid,
+        user,
+        undefined,
+        'Staff member removed by administrator'
+      );
+      showToast(`Removed "${targetMember.displayName || targetMember.email}" from the team.`);
+      setConfirmId('');
+      await loadData();
+    } catch (err) {
+      console.error('[StaffManagementView] Removal failed:', err);
+      alert(`Could not remove staff member: ${err.message}`);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // -------------------------------------------------------------
+  // Approve Pending Request Handler
+  // -------------------------------------------------------------
+  const handleApproveRequest = async (req) => {
+    if (!req) return;
+    try {
+      setActionLoading(true);
+      await approveStaffMember(businessId, req.uid, ROLES.MANAGER, user);
+      showToast(`Approved request for "${req.displayName || req.email}". Assigned Manager role.`);
+      await loadData();
+    } catch (err) {
+      console.error('[StaffManagementView] Approve request failed:', err);
+      alert(`Failed to approve: ${err.message}`);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // -------------------------------------------------------------
+  // Reject Pending Request Handler
+  // -------------------------------------------------------------
+  const handleRejectRequest = async (req) => {
+    if (!req) return;
+    try {
+      setActionLoading(true);
       await rejectStaffRegistration(
         businessId,
-        rejectModalReq.uid,
-        rejectionReason,
-        { uid: user.uid, email: user.email }
+        req.uid,
+        'Access request rejected by administrator.',
+        user
       );
-      showToast(`Access request from ${rejectModalReq.email} has been rejected.`);
-      setRejectModalReq(null);
-      setRejectionReason('');
+      showToast(`Rejected access request for "${req.displayName || req.email}".`);
       await loadData();
     } catch (err) {
-      console.error('Staff rejection error:', err);
-      alert(`Staff rejection failed: ${err.message}`);
+      console.error('[StaffManagementView] Reject request failed:', err);
+      alert(`Failed to reject: ${err.message}`);
     } finally {
       setActionLoading(false);
     }
   };
 
-  /**
-   * Direct staff registration
-   */
-  const handleDirectRegistration = async (e) => {
-    e.preventDefault();
-    if (!newStaffForm.uid.trim() || !newStaffForm.email.trim()) {
-      alert('Firebase UID and Email are required.');
-      return;
-    }
-    setActionLoading(true);
-    try {
-      await registerStaffMemberDirectly(businessId, newStaffForm, {
-        uid: user.uid,
-        email: user.email,
-      });
-      showToast(`Staff member ${newStaffForm.displayName || newStaffForm.email} registered successfully.`);
-      setIsAddStaffOpen(false);
-      setNewStaffForm({
-        uid: '',
-        email: '',
-        displayName: '',
-        role: ROLES.CASHIER,
-      });
-      await loadData();
-    } catch (err) {
-      console.error('Direct registration error:', err);
-      alert(`Registration failed: ${err.message}`);
-    } finally {
-      setActionLoading(false);
+  // Format activity log description
+  const formatAuditLogText = (log) => {
+    if (log.notes && log.notes.trim()) return log.notes;
+    switch (log.action) {
+      case 'ROLE_CHANGED': {
+        const prev = log.previousValue || 'previous role';
+        const next = log.newValue || 'new role';
+        return `Role changed from ${prev} to ${next}.`;
+      }
+      case 'STATUS_CHANGED': {
+        return log.newValue === 'active'
+          ? 'Access was switched on.'
+          : 'Access was switched off.';
+      }
+      case 'STAFF_APPROVED':
+        return `Request approved. Given the role: ${log.newValue?.role || 'Manager'}.`;
+      case 'STAFF_REJECTED':
+        return 'The request to use the app was rejected.';
+      case 'STAFF_REMOVED':
+        return 'Removed from the team.';
+      case 'STAFF_REGISTERED':
+        return `Added to the team as ${log.newValue?.role || 'Staff'}.`;
+      default:
+        return 'Staff access record updated.';
     }
   };
 
-  /**
-   * Migrate legacy placeholder UID to verified Google UID
-   */
-  const handleMigrateLegacyUid = async (oldUid, newUid, email) => {
-    if (!window.confirm(`Link legacy staff record (${oldUid}) to verified Google identity (${newUid})?\n\nStaff role, status, and creation date will be preserved.`)) {
-      return;
-    }
-    setActionLoading(true);
-    try {
-      await migrateStaffMemberUid(businessId, oldUid, newUid, {
-        uid: user.uid,
-        email: user.email,
-      });
-      showToast(`Successfully linked ${email} to verified Google UID. Legacy record migrated.`);
-      await loadData();
-    } catch (err) {
-      console.error('Legacy UID migration error:', err);
-      alert(`UID Migration failed: ${err.message}`);
-    } finally {
-      setActionLoading(false);
-    }
+  // Audit log action badge configs
+  const AUDIT_KIND_CONFIGS = {
+    ROLE_CHANGED: { label: 'Role changed', fg: '#5BC0FF', bg: '#10263A' },
+    STATUS_CHANGED: { label: 'Access changed', fg: '#FFC857', bg: '#2A2210' },
+    STAFF_APPROVED: { label: 'Request approved', fg: '#6EE7A0', bg: '#123221' },
+    STAFF_REJECTED: { label: 'Request rejected', fg: '#FF8A80', bg: '#3A1714' },
+    STAFF_REMOVED: { label: 'Person removed', fg: '#FF8A80', bg: '#3A1714' },
+    STAFF_REGISTERED: { label: 'Person added', fg: '#6EE7A0', bg: '#123221' },
   };
 
   return (
-    <div className="space-y-6 animate-fade-in text-slate-100">
-      {/* Toast Alert */}
+    <div className="w-full min-h-[900px] bg-[#0F1216] text-[#F2EFE9] font-sans antialiased text-[17px] leading-relaxed pb-24">
+      {/* Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed top-16 right-4 z-50 bg-amber-500 text-slate-950 px-4 py-2.5 rounded-xl font-bold text-xs shadow-2xl flex items-center gap-2 animate-bounce border border-amber-400">
-          <CheckCircle className="w-4 h-4 text-slate-950" />
+        <div className="fixed bottom-6 right-6 z-50 bg-[#F2A516] text-[#1F1A14] px-5 py-3 rounded-xl font-extrabold text-sm shadow-2xl flex items-center gap-2 border border-[#FFD479] animate-fadeIn">
+          <Check className="w-5 h-5 stroke-[3]" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* View Header */}
-      <div className="bg-slate-900 border border-slate-800 p-4 sm:p-6 rounded-2xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-amber-500/20 to-amber-600/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-lg shrink-0">
-            <Users className="w-6 h-6 stroke-[2.2]" />
-          </div>
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-7">
+        {/* Top Header / Breadcrumbs & Title */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                Staff Administration & RBAC
-              </h1>
-              <span className="bg-red-500/10 text-red-400 text-[10px] font-mono px-2 py-0.5 rounded-full border border-red-500/20 font-bold uppercase tracking-wide">
-                Admin Exclusive
+            {onBackToDashboard ? (
+              <button
+                type="button"
+                onClick={onBackToDashboard}
+                className="inline-block text-[16px] font-semibold text-[#A8A294] hover:text-[#F2EFE9] transition-colors mb-1 text-left"
+              >
+                ← Back to Home
+              </button>
+            ) : (
+              <span className="inline-block text-[16px] font-semibold text-[#A8A294] mb-1">
+                Staff Administration
               </span>
+            )}
+            <h1 className="m-0 text-3xl sm:text-4xl font-extrabold text-[#F2EFE9] tracking-tight leading-tight">
+              Staff
+            </h1>
+            <div className="mt-1.5 text-base sm:text-lg text-[#A8A294]">
+              The people who can use this billing app. Only an Administrator can see this page.
             </div>
-            <p className="text-xs text-slate-400 pt-0.5">
-              Manage team memberships, role privileges, access approvals, and immutable audit logs.
-            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#20262E] border border-[#7A7568]/60 hover:border-[#7A7568] text-[#F2EFE9] transition-colors"
+              title="Refresh staff records"
+              aria-label="Refresh staff records"
+            >
+              <RefreshCw className={`w-5 h-5 ${isRefreshing ? 'animate-spin text-[#F2A516]' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFormOpen(!formOpen);
+                setFormError('');
+              }}
+              className="inline-flex items-center gap-2.5 h-[56px] sm:h-[60px] px-6 sm:px-7 rounded-2xl bg-[#F2A516] hover:bg-[#e09813] text-[#1F1A14] text-[18px] sm:text-[20px] font-extrabold shadow-lg transition-all active:scale-[0.98]"
+            >
+              <Plus className="w-6 h-6 stroke-[2.8]" />
+              <span>Add a Staff Member</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        {/* Global Error Alert Banner */}
+        {error && (
+          <div className="bg-[#3A1714] border border-[#6B2B26] rounded-xl p-4 text-[#FF8A80] font-semibold text-[17px] flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-6 h-6 flex-shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="px-3 py-1 rounded-lg bg-[#20262E] text-[#F2EFE9] text-sm font-bold border border-[#7A7568]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Add Staff Member Interactive Form */}
+        {formOpen && (
+          <section
+            aria-label="New staff member"
+            className="bg-[#181C22] border-2 border-[#F2A516] rounded-[20px] p-6 sm:p-7 flex flex-col gap-5 shadow-2xl animate-fadeIn"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="m-0 text-2xl sm:text-[26px] font-bold text-[#F2EFE9]">
+                Add a staff member
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="text-[#A8A294] hover:text-[#F2EFE9] p-1.5 rounded-lg transition-colors"
+                aria-label="Close add staff form"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-4 sm:gap-5">
+              <div className="flex-1 min-w-[260px]">
+                <label
+                  htmlFor="s-name"
+                  className="block text-[16px] font-semibold text-[#F2EFE9] mb-1.5"
+                >
+                  Name
+                </label>
+                <input
+                  id="s-name"
+                  type="text"
+                  placeholder="Example: Ravi Kumar"
+                  value={form.name}
+                  onChange={(e) => {
+                    setForm({ ...form, name: e.target.value });
+                    setFormError('');
+                  }}
+                  autoComplete="off"
+                  className="w-full h-[52px] px-4 text-[18px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors"
+                />
+              </div>
+
+              <div className="flex-1 min-w-[320px]">
+                <label
+                  htmlFor="s-email"
+                  className="block text-[16px] font-semibold text-[#F2EFE9] mb-0.5"
+                >
+                  Google email
+                </label>
+                <div className="text-[14px] text-[#A8A294] mb-1.5">
+                  They will sign in with this email
+                </div>
+                <input
+                  id="s-email"
+                  type="email"
+                  inputMode="email"
+                  placeholder="Example: ravi@gmail.com"
+                  value={form.email}
+                  onChange={(e) => {
+                    setForm({ ...form, email: e.target.value });
+                    setFormError('');
+                  }}
+                  autoComplete="off"
+                  className="w-full h-[52px] px-4 text-[18px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[16px] font-semibold text-[#F2EFE9] mb-2.5">
+                What should they be able to do?
+              </div>
+              <div className="flex flex-wrap gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, role: 'manager' })}
+                  className={`flex-1 min-w-[260px] flex flex-col items-start gap-0.5 py-3 px-5 text-left rounded-xl transition-all ${
+                    form.role === 'manager'
+                      ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
+                      : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
+                  }`}
+                >
+                  <span className="text-[19px] sm:text-[20px] font-bold text-[#F2EFE9]">Manager</span>
+                  <span className="text-[15px] font-normal text-[#A8A294]">
+                    Everyday shop work. Cannot open the Staff page.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, role: 'admin' })}
+                  className={`flex-1 min-w-[260px] flex flex-col items-start gap-0.5 py-3 px-5 text-left rounded-xl transition-all ${
+                    form.role === 'admin'
+                      ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
+                      : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
+                  }`}
+                >
+                  <span className="text-[19px] sm:text-[20px] font-bold text-[#F2EFE9]">Administrator</span>
+                  <span className="text-[15px] font-normal text-[#A8A294]">
+                    Full access, including this Staff page.
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {formError && (
+              <div
+                role="alert"
+                className="bg-[#3A1714] border border-[#6B2B26] rounded-xl px-4 py-3 text-[17px] font-semibold text-[#FF8A80]"
+              >
+                {formError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-3.5 pt-1">
+              <button
+                type="button"
+                onClick={handleSaveNewStaff}
+                disabled={actionLoading}
+                className="h-[54px] sm:h-[56px] px-8 rounded-xl bg-[#F2A516] hover:bg-[#e09813] text-[#1F1A14] text-[18px] sm:text-[19px] font-extrabold transition-all disabled:opacity-60"
+              >
+                {actionLoading ? 'Adding...' : 'Add this person'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormOpen(false);
+                  setFormError('');
+                }}
+                className="min-h-[54px] sm:min-h-[56px] px-6 rounded-xl bg-[#20262E] hover:bg-[#2b333e] text-[#F2EFE9] font-semibold border border-[#7A7568]/70 text-[18px] transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Section Tabs */}
+        <div
+          role="tablist"
+          aria-label="Staff sections"
+          className="flex flex-wrap gap-3"
+        >
           <button
             type="button"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition-colors shadow-sm disabled:opacity-50"
-            title="Refresh staff data"
+            role="tab"
+            aria-selected={activeTab === 'team'}
+            onClick={() => setActiveTab('team')}
+            className={`min-h-[50px] sm:min-h-[52px] px-5 sm:px-6 rounded-xl text-[17px] sm:text-[18px] font-semibold transition-all inline-flex items-center justify-center ${
+              activeTab === 'team'
+                ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516] text-[#F2EFE9] font-bold'
+                : 'bg-[#20262E] border border-[#7A7568]/60 text-[#F2EFE9] hover:border-[#7A7568]'
+            }`}
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            Team ({staffList.length})
           </button>
 
           <button
             type="button"
-            onClick={() => setIsAddStaffOpen(true)}
-            className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-md active:scale-95"
+            role="tab"
+            aria-selected={activeTab === 'requests'}
+            onClick={() => setActiveTab('requests')}
+            className={`min-h-[50px] sm:min-h-[52px] px-5 sm:px-6 rounded-xl text-[17px] sm:text-[18px] font-semibold transition-all inline-flex items-center justify-center ${
+              activeTab === 'requests'
+                ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516] text-[#F2EFE9] font-bold'
+                : 'bg-[#20262E] border border-[#7A7568]/60 text-[#F2EFE9] hover:border-[#7A7568]'
+            }`}
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Add Staff Member</span>
+            New requests ({pendingCount})
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'log'}
+            onClick={() => setActiveTab('log')}
+            className={`min-h-[50px] sm:min-h-[52px] px-5 sm:px-6 rounded-xl text-[17px] sm:text-[18px] font-semibold transition-all inline-flex items-center justify-center ${
+              activeTab === 'log'
+                ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516] text-[#F2EFE9] font-bold'
+                : 'bg-[#20262E] border border-[#7A7568]/60 text-[#F2EFE9] hover:border-[#7A7568]'
+            }`}
+          >
+            Activity log ({auditLogs.length})
           </button>
         </div>
-      </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center border-b border-slate-800 gap-2 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setActiveTab('directory')}
-          className={`pb-3 px-3.5 flex items-center gap-2 transition-colors relative ${
-            activeTab === 'directory'
-              ? 'text-amber-400 font-bold'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Staff Directory</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-800 text-slate-300 font-mono">
-            {staffList.length}
-          </span>
-          {activeTab === 'directory' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-500 rounded-t-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('pending')}
-          className={`pb-3 px-3.5 flex items-center gap-2 transition-colors relative ${
-            activeTab === 'pending'
-              ? 'text-amber-400 font-bold'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <UserCheck className="w-4 h-4" />
-          <span>Pending Approvals</span>
-          {pendingCount > 0 ? (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-slate-950 font-bold animate-pulse">
-              {pendingCount}
-            </span>
-          ) : (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-800 text-slate-400 font-mono">
-              0
-            </span>
-          )}
-          {activeTab === 'pending' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-500 rounded-t-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('audit')}
-          className={`pb-3 px-3.5 flex items-center gap-2 transition-colors relative ${
-            activeTab === 'audit'
-              ? 'text-amber-400 font-bold'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <History className="w-4 h-4" />
-          <span>Audit History</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-800 text-slate-300 font-mono">
-            {auditLogs.length}
-          </span>
-          {activeTab === 'audit' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-500 rounded-t-full" />
-          )}
-        </button>
-      </div>
-
-      {/* Error Banner */}
-      {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-xs flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 shrink-0" />
-          <div className="flex-1">
-            <p className="font-bold">Error loading staff data</p>
-            <p className="text-[11px] text-red-300">{error}</p>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 1: STAFF DIRECTORY */}
-      {/* ========================================================================= */}
-      {activeTab === 'directory' && (
-        <div className="space-y-4">
-          {/* Search & Filter Controls */}
-          <div className="bg-slate-900 border border-slate-800 p-3.5 rounded-2xl flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between text-xs">
-            {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search staff by name, email, or UID..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-xs"
-              />
+        {/* ========================================================= */}
+        {/* TAB 1: TEAM */}
+        {/* ========================================================= */}
+        {activeTab === 'team' && (
+          <section aria-label="Team" className="flex flex-col gap-4">
+            <div className="text-[17px] text-[#A8A294]">
+              {pluralize(staffList.length, 'person', 'people')} can use this app.
             </div>
 
-            {/* Filter Dropdowns */}
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5">
-                <Filter className="w-3.5 h-3.5 text-slate-400" />
-                <span className="text-slate-400 text-[11px]">Role:</span>
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="bg-transparent text-white font-medium focus:outline-none text-xs cursor-pointer"
+            {staffList.length === 0 && !loading && (
+              <div className="border-2 border-dashed border-[#7A7568]/60 rounded-2xl p-8 text-center text-[#A8A294] text-[18px]">
+                No staff yet. Tap "Add a Staff Member".
+              </div>
+            )}
+
+            {staffList.map((p) => {
+              const isMe =
+                user && (user.uid === p.uid || normalizeEmail(user.email) === normalizeEmail(p.email));
+              const isPrimaryAdmin = p.uid === primaryAdminUid;
+              const roleMeta = ROLE_CONFIGS[p.role] || {
+                label: p.role,
+                fg: '#D8D2C4',
+                bg: '#262B33',
+                note: 'Staff work',
+              };
+              const isActive = p.status === ACCOUNT_STATUS.ACTIVE;
+              const isEditingRole = roleEditId === p.id;
+              const isConfirming = confirmId === p.id;
+              const isDetailsOpen = openId === p.id;
+
+              return (
+                <article
+                  key={p.id || p.uid}
+                  className="bg-[#181C22] border border-[#2A3039] rounded-[18px] p-5 sm:p-6 flex flex-col gap-4 shadow-sm"
                 >
-                  <option value="ALL">All Roles</option>
-                  <option value={ROLES.ADMIN}>Administrator</option>
-                  <option value={ROLES.MANAGER}>Store Manager</option>
-                  <option value={ROLES.CASHIER}>Cashier</option>
-                </select>
-              </div>
+                  {/* Top Row: Avatar, Member Info, Role & Status Pills */}
+                  <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+                    <div
+                      aria-hidden="true"
+                      className="w-14 h-14 rounded-full bg-[#3A2D0C] border border-[#5C4513] text-[#FFC857] text-[20px] font-extrabold flex items-center justify-center flex-none"
+                    >
+                      {getInitials(p.displayName || p.email)}
+                    </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5">
-                <span className="text-slate-400 text-[11px]">Status:</span>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-transparent text-white font-medium focus:outline-none text-xs cursor-pointer"
-                >
-                  <option value="ALL">All Status</option>
-                  <option value={ACCOUNT_STATUS.ACTIVE}>Active</option>
-                  <option value={ACCOUNT_STATUS.DISABLED}>Disabled</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Staff Members Table */}
-          {loading ? (
-            <div className="p-12 text-center text-slate-400 space-y-2">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-amber-500" />
-              <p className="text-xs">Loading staff memberships...</p>
-            </div>
-          ) : filteredStaff.length === 0 ? (
-            <div className="p-12 bg-slate-900 border border-slate-800 rounded-2xl text-center text-slate-400 space-y-2">
-              <Users className="w-8 h-8 mx-auto text-slate-600" />
-              <p className="text-sm font-semibold text-slate-300">No staff members found</p>
-              <p className="text-xs text-slate-500">
-                {searchQuery || roleFilter !== 'ALL' || statusFilter !== 'ALL'
-                  ? 'Try adjusting your search query or filter settings.'
-                  : 'Get started by adding a team member or reviewing pending requests.'}
-              </p>
-            </div>
-          ) : (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-4">Staff Member</th>
-                      <th className="py-3 px-4">Role</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">UID</th>
-                      <th className="py-3 px-4 hidden lg:table-cell">Joined Date</th>
-                      <th className="py-3 px-4 hidden xl:table-cell">Last Updated</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/80">
-                    {filteredStaff.map((st) => {
-                      const isCurrentUser = st.uid === user?.uid;
-                      const roleConfig = ROLE_CONFIG[st.role] || {
-                        label: st.role,
-                        badgeColor: 'bg-slate-800 text-slate-300 border-slate-700',
-                      };
-                      const isActive = st.status === ACCOUNT_STATUS.ACTIVE;
-
-                      return (
-                        <tr
-                          key={st.uid}
-                          className="hover:bg-slate-850/50 transition-colors"
-                        >
-                          {/* Staff Name & Email */}
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 font-bold flex items-center justify-center text-xs shrink-0">
-                                {(st.displayName || st.email || 'S').slice(0, 2).toUpperCase()}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-white truncate flex items-center gap-1.5">
-                                  <span>{st.displayName || 'Staff Member'}</span>
-                                  {isCurrentUser && (
-                                    <span className="text-[9px] bg-amber-500/20 text-amber-400 font-mono px-1.5 py-0.2 rounded border border-amber-500/30">
-                                      You
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-slate-400 truncate flex items-center gap-1">
-                                  <Mail className="w-3 h-3 text-slate-500 shrink-0" />
-                                  <span>{st.email}</span>
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Role Badge */}
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${roleConfig.badgeColor}`}
-                            >
-                              {roleConfig.label}
-                            </span>
-                          </td>
-
-                          {/* Status Badge */}
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                                isActive
-                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                  : 'bg-red-500/10 text-red-400 border-red-500/20'
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  isActive ? 'bg-emerald-400' : 'bg-red-400'
-                                }`}
-                              />
-                              <span className="capitalize">{st.status}</span>
-                            </span>
-                          </td>
-
-                          {/* Shortened UID */}
-                          <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
-                            <div className="flex items-center gap-1.5">
-                              <span title={st.uid}>
-                                {st.uid.slice(0, 8)}...{st.uid.slice(-4)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(st.uid)}
-                                className="p-1 hover:text-white rounded hover:bg-slate-800 transition-colors"
-                                title="Copy UID"
-                              >
-                                {copiedUid === st.uid ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                              </button>
-                            </div>
-                          </td>
-
-                          {/* Joined Date */}
-                          <td className="py-3 px-4 hidden lg:table-cell text-slate-400 text-[11px]">
-                            {st.createdAt
-                              ? new Date(st.createdAt).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })
-                              : '—'}
-                          </td>
-
-                          {/* Last Updated */}
-                          <td className="py-3 px-4 hidden xl:table-cell text-slate-400 text-[11px]">
-                            {st.updatedAt
-                              ? new Date(st.updatedAt).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })
-                              : '—'}
-                          </td>
-
-                          {/* Action Buttons */}
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* Change Role Button */}
-                              <button
-                                type="button"
-                                disabled={isCurrentUser}
-                                onClick={() => {
-                                  setRoleModalMember(st);
-                                  setSelectedNewRole(st.role);
-                                }}
-                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                  isCurrentUser
-                                    ? 'opacity-40 cursor-not-allowed bg-slate-800/40 border-slate-800 text-slate-500'
-                                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border-slate-700'
-                                }`}
-                                title={
-                                  isCurrentUser
-                                    ? 'You cannot modify your own role (anti-self-escalation)'
-                                    : 'Change staff member role'
-                                }
-                              >
-                                Role
-                              </button>
-
-                              {/* Toggle Status Button (Activate / Deactivate) */}
-                              <button
-                                type="button"
-                                disabled={isCurrentUser}
-                                onClick={() => setStatusModalMember(st)}
-                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                  isCurrentUser
-                                    ? 'opacity-40 cursor-not-allowed bg-slate-800/40 border-slate-800 text-slate-500'
-                                    : isActive
-                                    ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border-amber-500/30'
-                                    : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-                                }`}
-                                title={
-                                  isCurrentUser
-                                    ? 'You cannot deactivate your own account (anti-lockout)'
-                                    : isActive
-                                    ? 'Suspend staff access'
-                                    : 'Reactivate staff access'
-                                }
-                              >
-                                {isActive ? 'Disable' : 'Activate'}
-                              </button>
-
-                              {/* Remove from Project Button */}
-                              <button
-                                type="button"
-                                disabled={isCurrentUser || (primaryAdminUid && st.uid === primaryAdminUid)}
-                                onClick={() => setRemoveModalMember(st)}
-                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 transition-colors ${
-                                  isCurrentUser || (primaryAdminUid && st.uid === primaryAdminUid)
-                                    ? 'opacity-40 cursor-not-allowed bg-slate-800/40 border-slate-800 text-slate-500'
-                                    : 'bg-red-950/40 hover:bg-red-900/60 text-red-400 hover:text-red-300 border-red-800/60 hover:border-red-600'
-                                }`}
-                                title={
-                                  isCurrentUser
-                                    ? 'You cannot remove your own account'
-                                    : primaryAdminUid && st.uid === primaryAdminUid
-                                    ? 'Primary Administrator cannot be removed'
-                                    : 'Permanently remove staff member from project'
-                                }
-                              >
-                                <UserMinus className="w-3 h-3" />
-                                <span>Remove</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 2: PENDING APPROVALS */}
-      {/* ========================================================================= */}
-      {activeTab === 'pending' && (
-        <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-xs text-slate-300">
-            <p className="font-semibold text-white">Google Sign-In Access Queue</p>
-            <p className="text-[11px] text-slate-400 pt-0.5">
-              When a new employee signs in with Google, their identity appears here. Review their identity, assign a role, and grant immediate access.
-            </p>
-          </div>
-
-          {loading ? (
-            <div className="p-12 text-center text-slate-400 space-y-2">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-amber-500" />
-              <p className="text-xs">Loading pending access requests...</p>
-            </div>
-          ) : pendingList.length === 0 ? (
-            <div className="p-12 bg-slate-900 border border-slate-800 rounded-2xl text-center text-slate-400 space-y-2">
-              <UserCheck className="w-8 h-8 mx-auto text-slate-600" />
-              <p className="text-sm font-semibold text-slate-300">No pending access requests</p>
-              <p className="text-xs text-slate-500">
-                All staff access requests have been reviewed and processed.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {pendingList.map((req) => {
-                const isPending = req.status === 'pending';
-                const isApproved = req.status === 'approved';
-                const legacyMatch = staffList.find(
-                  (s) => s.email && req.email && s.email.toLowerCase() === req.email.toLowerCase() && s.uid !== req.uid
-                );
-
-                return (
-                  <div
-                    key={req.uid}
-                    className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg hover:border-slate-700 transition-colors"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      {req.photoURL ? (
-                        <img
-                          src={req.photoURL}
-                          alt={req.displayName || 'Staff'}
-                          className="w-10 h-10 rounded-full border border-slate-700 object-cover shrink-0"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 font-bold flex items-center justify-center text-sm border border-amber-500/20 shrink-0">
-                          {(req.displayName || req.email || 'U').slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="font-bold text-white text-sm truncate">
-                            {req.displayName || 'Google User'}
-                          </p>
-                          <span
-                            className={`px-2 py-0.2 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              isPending
-                                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                : isApproved
-                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                : 'bg-red-500/20 text-red-400 border border-red-500/30'
-                            }`}
-                          >
-                            {req.status}
+                    <div className="flex-1 min-w-[260px]">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-[21px] font-bold leading-tight text-[#F2EFE9]">
+                          {p.displayName || p.name || 'Staff Member'}
+                        </span>
+                        {isMe && (
+                          <span className="px-3 py-0.5 rounded-full text-xs sm:text-sm font-bold text-[#FFC857] bg-[#2A2210]">
+                            This is you
                           </span>
-                        </div>
-                        <p className="text-xs text-slate-400 truncate">{req.email}</p>
-                        <div className="flex items-center gap-3 text-[11px] text-slate-500 pt-1">
-                          <span className="font-mono">
-                            UID: {req.uid.slice(0, 8)}...{req.uid.slice(-4)}
-                          </span>
-                          <span>•</span>
-                          <span>
-                            Requested: {new Date(req.requestedAt).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                        {req.rejectionReason && (
-                          <p className="text-[11px] text-red-400 italic pt-1">
-                            Rejection Note: {req.rejectionReason}
-                          </p>
                         )}
-
-                        {legacyMatch && (
-                          <div className="mt-2 p-2 bg-blue-500/10 border border-blue-500/30 rounded-xl text-[11px] text-blue-300 flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-blue-400 shrink-0" />
-                            <span>
-                              Existing staff record found for <strong className="text-white">{legacyMatch.email}</strong> under legacy UID <code className="font-mono text-amber-400">{legacyMatch.uid.slice(0, 8)}...</code> with role <strong className="uppercase text-white">{legacyMatch.role}</strong>.
-                            </span>
-                          </div>
-                        )}
+                      </div>
+                      <div className="text-[16px] text-[#A8A294] break-all">
+                        {p.email}
                       </div>
                     </div>
 
-                    {/* Action buttons */}
-                    {isPending && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        {legacyMatch ? (
-                          <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={() => handleMigrateLegacyUid(legacyMatch.uid, req.uid, req.email)}
-                            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-md active:scale-95 disabled:opacity-50"
-                            title="Migrate legacy membership to canonical Google UID"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Migrate to Google UID</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setApproveModalReq(req);
-                              setApproveRole(ROLES.CASHIER);
-                            }}
-                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-md active:scale-95"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Approve & Assign Role</span>
-                          </button>
-                        )}
+                    <div className="flex flex-wrap gap-2.5">
+                      <span
+                        style={{ color: roleMeta.fg, backgroundColor: roleMeta.bg }}
+                        className="px-3.5 py-1 rounded-full text-[15px] font-bold"
+                      >
+                        {roleMeta.label}
+                      </span>
+                      <span
+                        style={{
+                          color: isActive ? '#6EE7A0' : '#D8D2C4',
+                          backgroundColor: isActive ? '#123221' : '#262B33',
+                        }}
+                        className="px-3.5 py-1 rounded-full text-[15px] font-bold"
+                      >
+                        {isActive ? 'Active' : 'Access off'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Subtext line & More Details Toggle */}
+                  <div className="flex flex-wrap justify-between items-center gap-2 sm:gap-4 text-[15px] text-[#A8A294]">
+                    <div>
+                      {roleMeta.note} · Joined {formatDate(p.createdAt)} · Last changed{' '}
+                      {formatDate(p.updatedAt || p.createdAt)}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setOpenId(isDetailsOpen ? '' : p.id)}
+                      className="bg-transparent border-none p-0 text-[15px] font-semibold text-[#F2EFE9] underline underline-offset-4 hover:text-[#F2A516] transition-colors"
+                    >
+                      {isDetailsOpen ? 'Hide details' : 'More details'}
+                    </button>
+                  </div>
+
+                  {/* Collapsible Details Box (UID) */}
+                  {isDetailsOpen && (
+                    <div className="bg-[#12161B] border border-[#2A3039] rounded-xl p-3.5 sm:p-4 text-[15px] text-[#A8A294] leading-relaxed flex flex-col gap-1.5 animate-fadeIn">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>Sign-in ID:</span>
+                        <span className="text-[#F2EFE9] font-mono break-all">{p.uid}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(p.uid)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#20262E] text-xs font-semibold text-[#F2EFE9] hover:bg-[#2b333e] border border-[#7A7568]/50 transition-colors ml-1"
+                        >
+                          {copiedUid === p.uid ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[#6EE7A0]" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy ID</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="text-xs text-[#A8A294]">
+                        Only needed if you ever have to find this person in the system.
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Self-account warning */}
+                  {isMe && (
+                    <div className="bg-[#12161B] border border-[#2A3039] rounded-xl p-3.5 sm:p-4 text-[16px] text-[#A8A294]">
+                      This is your own account, so you cannot change or remove your own access.
+                    </div>
+                  )}
+
+                  {/* Primary admin note */}
+                  {!isMe && isPrimaryAdmin && (
+                    <div className="bg-[#12161B] border border-[#2A3039] rounded-xl p-3.5 sm:p-4 text-[16px] text-[#A8A294]">
+                      This is the primary system administrator account.
+                    </div>
+                  )}
+
+                  {/* Inline Role Changer */}
+                  {isEditingRole && (
+                    <div className="bg-[#12161B] border border-[#5C4513] rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 animate-fadeIn">
+                      <div className="text-[17px] font-bold text-[#F2EFE9]">
+                        Choose a new role for {p.displayName || p.name || 'this member'}
+                      </div>
+                      <div className="flex flex-wrap gap-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setRoleDraft('manager')}
+                          className={`flex-1 min-w-[240px] flex flex-col items-start gap-0.5 py-3 px-4 text-left rounded-xl transition-all ${
+                            roleDraft === 'manager'
+                              ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
+                              : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
+                          }`}
+                        >
+                          <span className="text-[19px] font-bold text-[#F2EFE9]">Manager</span>
+                          <span className="text-[15px] font-normal text-[#A8A294]">
+                            Everyday shop work. Cannot open the Staff page.
+                          </span>
+                        </button>
 
                         <button
                           type="button"
-                          onClick={() => {
-                            setRejectModalReq(req);
-                            setRejectionReason('');
-                          }}
-                          className="px-3 py-1.5 bg-slate-800 hover:bg-red-500/10 text-slate-300 hover:text-red-400 rounded-xl text-xs font-semibold flex items-center gap-1.5 border border-slate-700 hover:border-red-500/30 transition-colors"
+                          onClick={() => setRoleDraft('admin')}
+                          className={`flex-1 min-w-[240px] flex flex-col items-start gap-0.5 py-3 px-4 text-left rounded-xl transition-all ${
+                            roleDraft === 'admin'
+                              ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
+                              : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
+                          }`}
                         >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>Reject</span>
+                          <span className="text-[19px] font-bold text-[#F2EFE9]">Administrator</span>
+                          <span className="text-[15px] font-normal text-[#A8A294]">
+                            Full access, including this Staff page.
+                          </span>
                         </button>
+                      </div>
+                      <div className="flex flex-wrap gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveRole(p)}
+                          disabled={actionLoading}
+                          className="h-[50px] sm:h-[52px] px-7 rounded-xl bg-[#F2A516] hover:bg-[#e09813] text-[#1F1A14] text-[18px] font-extrabold transition-all disabled:opacity-60"
+                        >
+                          {actionLoading ? 'Saving...' : 'Save role'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRoleEditId('')}
+                          className="min-h-[50px] sm:min-h-[52px] px-5 rounded-xl bg-[#20262E] hover:bg-[#2b333e] text-[#F2EFE9] font-semibold border border-[#7A7568]/70 text-[17px] transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action Controls for Other Staff Members */}
+                  {!isMe && !isPrimaryAdmin && !isEditingRole && !isConfirming && (
+                    <div className="flex flex-wrap items-center gap-3 sm:gap-3.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoleDraft(p.role === 'admin' ? 'admin' : 'manager');
+                          setRoleEditId(p.id);
+                          setConfirmId('');
+                        }}
+                        className="min-h-[48px] px-5 rounded-xl bg-[#20262E] hover:bg-[#2b333e] border border-[#7A7568]/60 hover:border-[#7A7568] text-[#F2EFE9] font-semibold text-[17px] transition-colors inline-flex items-center justify-center"
+                      >
+                        Change role
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(p)}
+                        disabled={actionLoading}
+                        style={{ color: isActive ? '#FF8A80' : '#6EE7A0' }}
+                        className="min-h-[48px] px-5 rounded-xl bg-[#20262E] hover:bg-[#2b333e] border border-[#7A7568]/60 hover:border-[#7A7568] font-semibold text-[17px] transition-colors inline-flex items-center justify-center disabled:opacity-60"
+                      >
+                        {isActive ? 'Switch off access' : 'Switch on access'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmId(p.id);
+                          setRoleEditId('');
+                        }}
+                        className="ml-auto bg-transparent border-none p-2 text-[#FF8A80] underline underline-offset-4 font-semibold text-[16px] hover:text-[#ff9e96] transition-colors"
+                      >
+                        Remove from team
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Inline Crimson Remove Confirmation Banner */}
+                  {isConfirming && (
+                    <div className="flex flex-wrap items-center gap-3 sm:gap-4 bg-[#3A1714] border border-[#6B2B26] rounded-xl p-4 sm:p-4.5 animate-fadeIn">
+                      <div className="flex-1 min-w-[280px] text-[17px] font-semibold text-[#F2EFE9]">
+                        Remove {p.displayName || p.name}? They will no longer be able to open the app.
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmRemove(p)}
+                          disabled={actionLoading}
+                          className="min-h-[46px] px-5 rounded-xl font-bold text-[16px] bg-[#7A1F18] border border-[#FF8A80] text-[#FF8A80] hover:bg-[#8f241c] hover:text-white transition-colors disabled:opacity-60"
+                        >
+                          {actionLoading ? 'Removing...' : 'Yes, remove'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmId('')}
+                          className="min-h-[46px] px-5 rounded-xl font-semibold text-[16px] bg-[#20262E] hover:bg-[#2b333e] border border-[#7A7568]/70 text-[#F2EFE9] transition-colors"
+                        >
+                          No, keep
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 2: NEW REQUESTS */}
+        {/* ========================================================= */}
+        {activeTab === 'requests' && (
+          <section aria-label="New requests" className="flex flex-col gap-4">
+            <div className="bg-[#181C22] border border-[#2A3039] rounded-[18px] p-5 sm:p-6">
+              <h2 className="m-0 mb-1 text-[22px] font-bold text-[#F2EFE9]">New requests</h2>
+              <div className="text-[17px] text-[#A8A294]">
+                When a new person signs in with Google, they appear here. You decide if they can use the app.
+              </div>
+            </div>
+
+            {pendingCount === 0 && (
+              <div className="bg-[#123221] border border-[#1E5C3A] rounded-xl px-5 py-4 text-[18px] font-bold text-[#6EE7A0]">
+                No one is waiting for your answer.
+              </div>
+            )}
+
+            <div className="text-[17px] font-semibold text-[#A8A294] mt-1">
+              All requests ({pendingList.length})
+            </div>
+
+            {pendingList.length === 0 && (
+              <div className="border border-dashed border-[#2A3039] rounded-xl p-8 text-center text-[#A8A294]">
+                No sign-in access requests recorded yet.
+              </div>
+            )}
+
+            {pendingList.map((r) => {
+              const isPending = r.status === 'pending';
+              const isApproved = r.status === 'approved';
+              const isRejected = r.status === 'rejected';
+
+              const statusFg = isPending ? '#FFC857' : isApproved ? '#6EE7A0' : '#FF8A80';
+              const statusBg = isPending ? '#2A2210' : isApproved ? '#123221' : '#3A1714';
+              const statusLabel = isPending
+                ? 'Waiting for you'
+                : isApproved
+                ? 'Approved'
+                : 'Rejected';
+
+              return (
+                <article
+                  key={r.id || r.uid}
+                  className="bg-[#181C22] border border-[#2A3039] rounded-[18px] p-5 sm:p-6 flex flex-wrap items-center gap-4 sm:gap-6 shadow-sm"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="w-13 h-13 rounded-full bg-[#262B33] text-[#D8D2C4] text-[19px] font-bold flex items-center justify-center flex-none"
+                  >
+                    {getInitials(r.displayName || r.email)}
+                  </div>
+
+                  <div className="flex-1 min-w-[280px]">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="text-[20px] font-bold text-[#F2EFE9]">
+                        {r.displayName || 'Google User'}
+                      </span>
+                      <span
+                        style={{ color: statusFg, backgroundColor: statusBg }}
+                        className="px-3 py-0.5 rounded-full text-[14px] font-bold"
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <div className="text-[16px] text-[#A8A294] break-all">
+                      {r.email}
+                    </div>
+                    <div className="text-[15px] text-[#A8A294]">
+                      Asked on {formatDateTime(r.requestedAt)}
+                    </div>
+                    {r.rejectionReason && (
+                      <div className="text-sm text-[#FF8A80] mt-0.5">
+                        Note: {r.rejectionReason}
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* TAB 3: AUDIT HISTORY */}
-      {/* ========================================================================= */}
-      {activeTab === 'audit' && (
-        <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-xs text-slate-300 flex items-center justify-between">
-            <div>
-              <p className="font-semibold text-white">Immutable Staff Audit Trail</p>
-              <p className="text-[11px] text-slate-400 pt-0.5">
-                Cryptographically locked records of all staff approvals, role modifications, and status changes.
-              </p>
-            </div>
-            <span className="bg-emerald-500/10 text-emerald-400 text-[10px] font-mono px-2 py-0.5 rounded border border-emerald-500/20">
-              TAMPER-EVIDENT
-            </span>
-          </div>
+                  <div className="flex flex-wrap gap-3">
+                    {!isApproved && (
+                      <button
+                        type="button"
+                        onClick={() => handleApproveRequest(r)}
+                        disabled={actionLoading}
+                        className="h-[48px] px-6 rounded-xl bg-[#F2A516] hover:bg-[#e09813] text-[#1F1A14] text-[17px] font-extrabold transition-all disabled:opacity-60"
+                      >
+                        {isRejected ? 'Approve now' : 'Approve'}
+                      </button>
+                    )}
+                    {isPending && (
+                      <button
+                        type="button"
+                        onClick={() => handleRejectRequest(r)}
+                        disabled={actionLoading}
+                        className="min-h-[48px] px-5 rounded-xl bg-[#20262E] hover:bg-[#2b333e] border border-[#7A7568]/60 hover:border-[#7A7568] text-[#FF8A80] font-semibold text-[17px] transition-colors"
+                      >
+                        Say no
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
 
-          {loading ? (
-            <div className="p-12 text-center text-slate-400 space-y-2">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-amber-500" />
-              <p className="text-xs">Loading audit records...</p>
-            </div>
-          ) : auditLogs.length === 0 ? (
-            <div className="p-12 bg-slate-900 border border-slate-800 rounded-2xl text-center text-slate-400 space-y-2">
-              <History className="w-8 h-8 mx-auto text-slate-600" />
-              <p className="text-sm font-semibold text-slate-300">No audit records recorded yet</p>
-              <p className="text-xs text-slate-500">
-                Staff actions will automatically generate immutable audit entries here.
-              </p>
-            </div>
-          ) : (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-4">Timestamp</th>
-                      <th className="py-3 px-4">Action</th>
-                      <th className="py-3 px-4">Target Staff</th>
-                      <th className="py-3 px-4">Details</th>
-                      <th className="py-3 px-4">Actor</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/80">
-                    {auditLogs.map((log) => {
-                      const actionColor = {
-                        STAFF_APPROVED: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-                        STAFF_REJECTED: 'bg-red-500/10 text-red-400 border-red-500/20',
-                        ROLE_CHANGED: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-                        STATUS_CHANGED: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-                        STAFF_REMOVED: 'bg-red-900/40 text-red-300 border-red-700/50',
-                      }[log.action] || 'bg-slate-800 text-slate-300 border-slate-700';
-
-                      return (
-                        <tr key={log.id} className="hover:bg-slate-850/50 transition-colors">
-                          <td className="py-3 px-4 text-slate-400 font-mono text-[11px] whitespace-nowrap">
-                            {new Date(log.timestamp).toLocaleString('en-IN')}
-                          </td>
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${actionColor}`}
-                            >
-                              {log.action}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-white">
-                              {log.targetName || log.targetEmail}
-                            </div>
-                            <div className="text-[11px] text-slate-400">{log.targetEmail}</div>
-                          </td>
-                          <td className="py-3 px-4 text-slate-300">
-                            {log.notes || '—'}
-                          </td>
-                          <td className="py-3 px-4 text-slate-400 text-[11px]">
-                            <div className="font-medium text-slate-300">{log.actorEmail}</div>
-                            <div className="text-[10px] text-slate-500 font-mono">
-                              UID: {log.actorUid ? `${log.actorUid.slice(0, 6)}...` : '—'}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 1: CHANGE ROLE MODAL */}
-      {/* ========================================================================= */}
-      {roleModalMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-400 flex items-center justify-center">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Modify Staff Role</h3>
-                <p className="text-xs text-slate-400">
-                  Target: <span className="text-white font-medium">{roleModalMember.displayName}</span>
-                </p>
+        {/* ========================================================= */}
+        {/* TAB 3: ACTIVITY LOG */}
+        {/* ========================================================= */}
+        {activeTab === 'log' && (
+          <section aria-label="Activity log" className="flex flex-col gap-4">
+            <div className="bg-[#181C22] border border-[#2A3039] rounded-[18px] p-5 sm:p-6">
+              <h2 className="m-0 mb-1 text-[22px] font-bold text-[#F2EFE9]">Activity log</h2>
+              <div className="text-[17px] text-[#A8A294]">
+                A record of every change made to staff access. It cannot be edited or deleted.
               </div>
             </div>
 
-            <div className="space-y-3">
-              <label className="text-xs text-slate-300 font-semibold block">
-                Select New Access Role:
-              </label>
-              <div className="space-y-2">
-                {[ROLES.ADMIN, ROLES.MANAGER, ROLES.CASHIER].map((r) => {
-                  const cfg = ROLE_CONFIG[r];
-                  const isSelected = selectedNewRole === r;
+            {auditLogs.length === 0 && (
+              <div className="border border-dashed border-[#2A3039] rounded-xl p-8 text-center text-[#A8A294]">
+                No administrative activity recorded yet.
+              </div>
+            )}
 
-                  return (
-                    <div
-                      key={r}
-                      onClick={() => setSelectedNewRole(r)}
-                      className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'bg-amber-500/10 border-amber-500 text-white'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                      }`}
+            {auditLogs.map((l) => {
+              const kind = AUDIT_KIND_CONFIGS[l.action] || {
+                label: l.action || 'Activity',
+                fg: '#D8D2C4',
+                bg: '#262B33',
+              };
+
+              return (
+                <article
+                  key={l.id}
+                  className="bg-[#181C22] border border-[#2A3039] rounded-[18px] p-5 sm:p-6 flex flex-wrap items-start gap-4 sm:gap-6 shadow-sm"
+                >
+                  <div className="flex-none w-[190px] min-w-[150px]">
+                    <span
+                      style={{ color: kind.fg, backgroundColor: kind.bg }}
+                      className="inline-block px-3.5 py-1 rounded-full text-[15px] font-bold"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-white">{cfg.label}</span>
-                        {isSelected && <Check className="w-4 h-4 text-amber-400" />}
-                      </div>
-                      <p className="text-[11px] text-slate-400 pt-1 leading-snug">
-                        {cfg.description}
-                      </p>
+                      {kind.label}
+                    </span>
+                    <div className="mt-2 text-[15px] text-[#A8A294]">
+                      {formatDateTime(l.timestamp)}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                  </div>
 
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setRoleModalMember(null)}
-                className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading || selectedNewRole === roleModalMember.role}
-                onClick={handleConfirmRoleChange}
-                className="flex-1 py-2 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-md disabled:opacity-50"
-              >
-                {actionLoading ? 'Updating...' : 'Save Role'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 2: STATUS TOGGLE MODAL (ACTIVATE / DISABLE) */}
-      {/* ========================================================================= */}
-      {statusModalMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                  statusModalMember.status === ACCOUNT_STATUS.ACTIVE
-                    ? 'bg-red-500/10 text-red-400 border border-red-500/30'
-                    : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                }`}
-              >
-                {statusModalMember.status === ACCOUNT_STATUS.ACTIVE ? (
-                  <UserX className="w-5 h-5" />
-                ) : (
-                  <UserCheck className="w-5 h-5" />
-                )}
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">
-                  {statusModalMember.status === ACCOUNT_STATUS.ACTIVE
-                    ? 'Deactivate Staff Account'
-                    : 'Reactivate Staff Account'}
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Target: <span className="text-white font-medium">{statusModalMember.displayName}</span>
-                </p>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {statusModalMember.status === ACCOUNT_STATUS.ACTIVE ? (
-                <>
-                  Deactivating will <strong className="text-red-400">immediately deny all Firestore read and write access</strong> for this staff member. Their historical invoices, receipts, and audit trail will remain permanently intact.
-                </>
-              ) : (
-                <>
-                  Reactivating will restore staff access according to their configured role (
-                  <strong className="text-emerald-400">{ROLE_CONFIG[statusModalMember.role]?.label || statusModalMember.role}</strong>).
-                </>
-              )}
-            </p>
-
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setStatusModalMember(null)}
-                className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={handleConfirmStatusToggle}
-                className={`flex-1 py-2 px-4 rounded-xl text-xs font-bold transition-all shadow-md disabled:opacity-50 ${
-                  statusModalMember.status === ACCOUNT_STATUS.ACTIVE
-                    ? 'bg-red-600 hover:bg-red-500 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                }`}
-              >
-                {actionLoading
-                  ? 'Processing...'
-                  : statusModalMember.status === ACCOUNT_STATUS.ACTIVE
-                  ? 'Confirm Deactivation'
-                  : 'Confirm Reactivation'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 3: APPROVE REGISTRATION MODAL */}
-      {/* ========================================================================= */}
-      {approveModalReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Approve Staff Access</h3>
-                <p className="text-xs text-slate-400">
-                  {approveModalReq.displayName || approveModalReq.email}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-xs text-slate-300 font-semibold block">
-                Assign System Role:
-              </label>
-              <div className="space-y-2">
-                {[ROLES.CASHIER, ROLES.MANAGER, ROLES.ADMIN].map((r) => {
-                  const cfg = ROLE_CONFIG[r];
-                  const isSelected = approveRole === r;
-
-                  return (
-                    <div
-                      key={r}
-                      onClick={() => setApproveRole(r)}
-                      className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'bg-emerald-500/10 border-emerald-500 text-white'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-white">{cfg.label}</span>
-                        {isSelected && <Check className="w-4 h-4 text-emerald-400" />}
-                      </div>
-                      <p className="text-[11px] text-slate-400 pt-0.5">{cfg.description}</p>
+                  <div className="flex-1 min-w-[280px]">
+                    <div className="text-[18px] font-bold text-[#F2EFE9]">
+                      {l.targetName || l.targetEmail || 'Staff Member'}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <div className="text-[15px] text-[#A8A294] break-all">
+                      {l.targetEmail}
+                    </div>
+                    <div className="mt-1.5 text-[17px] text-[#F2EFE9]">
+                      {formatAuditLogText(l)}
+                    </div>
+                  </div>
 
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setApproveModalReq(null)}
-                className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={handleConfirmApproval}
-                className="flex-1 py-2 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-all shadow-md disabled:opacity-50"
-              >
-                {actionLoading ? 'Approving...' : 'Grant Access'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 4: REJECT REGISTRATION MODAL */}
-      {/* ========================================================================= */}
-      {rejectModalReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center">
-                <XCircle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Reject Access Request</h3>
-                <p className="text-xs text-slate-400">{rejectModalReq.email}</p>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs text-slate-300 font-semibold block">
-                Rejection Reason (Visible to user):
-              </label>
-              <textarea
-                rows={3}
-                placeholder="e.g. Identity not recognized as current employee or contractor."
-                value={rejectionReason}
-                onChange={(e) => setRejectionReason(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-red-500 resize-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setRejectModalReq(null)}
-                className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={handleConfirmRejection}
-                className="flex-1 py-2 px-4 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-xs transition-all shadow-md disabled:opacity-50"
-              >
-                {actionLoading ? 'Rejecting...' : 'Reject Request'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 5: DIRECT ADD STAFF MEMBER MODAL */}
-      {/* ========================================================================= */}
-      {isAddStaffOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center">
-                <Plus className="w-5 h-5 stroke-[2.5]" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Direct Staff Provisioning</h3>
-                <p className="text-xs text-slate-400">
-                  Manually register a verified Firebase Auth UID
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleDirectRegistration} className="space-y-3.5">
-              <div>
-                <label className="text-xs text-slate-300 font-semibold block mb-1">
-                  Firebase User UID <span className="text-red-400">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. 7q8bK29X..."
-                  value={newStaffForm.uid}
-                  onChange={(e) => setNewStaffForm({ ...newStaffForm, uid: e.target.value.trim() })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 font-semibold block mb-1">
-                  Staff Email Address <span className="text-red-400">*</span>
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="employee@tpsbattery.com"
-                  value={newStaffForm.email}
-                  onChange={(e) => setNewStaffForm({ ...newStaffForm, email: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 font-semibold block mb-1">
-                  Full Display Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Sreejith V."
-                  value={newStaffForm.displayName}
-                  onChange={(e) => setNewStaffForm({ ...newStaffForm, displayName: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 font-semibold block mb-1">
-                  Initial Role
-                </label>
-                <select
-                  value={newStaffForm.role}
-                  onChange={(e) => setNewStaffForm({ ...newStaffForm, role: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-500"
-                >
-                  <option value={ROLES.CASHIER}>Billing Cashier</option>
-                  <option value={ROLES.MANAGER}>Store Manager</option>
-                  <option value={ROLES.ADMIN}>Administrator</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setIsAddStaffOpen(false)}
-                  className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="flex-1 py-2 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-md disabled:opacity-50"
-                >
-                  {actionLoading ? 'Registering...' : 'Add Member'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 6: PERMANENT REMOVE FROM PROJECT MODAL */}
-      {/* ========================================================================= */}
-      {removeModalMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="max-w-md w-full bg-slate-900 border border-red-500/30 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center">
-                <UserMinus className="w-5 h-5 stroke-[2.2]" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Remove from Project</h3>
-                <p className="text-xs text-red-400 font-medium">Permanent Access Revocation</p>
-              </div>
-            </div>
-
-            {/* Target Member Card */}
-            <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-bold text-white text-sm">
-                    {removeModalMember.displayName || 'Staff Member'}
-                  </p>
-                  <p className="text-xs text-slate-400">{removeModalMember.email}</p>
-                </div>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    ROLE_CONFIG[removeModalMember.role]?.badgeColor || 'bg-slate-800 text-slate-300 border-slate-700'
-                  }`}
-                >
-                  {ROLE_CONFIG[removeModalMember.role]?.label || removeModalMember.role}
-                </span>
-              </div>
-              <div className="text-[10px] text-slate-500 font-mono">
-                UID: {removeModalMember.uid}
-              </div>
-            </div>
-
-            {/* Consequences & Clarifications */}
-            <div className="space-y-2.5 text-xs">
-              <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-300 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-red-400">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Immediate Access Cutoff</span>
-                </div>
-                <p className="text-[11px] leading-relaxed text-red-200/90">
-                  This user will be permanently removed from TPS Battery House. All active session tokens will be revoked and they will immediately lose all read/write permissions.
-                </p>
-              </div>
-
-              <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-slate-300 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-emerald-400">
-                  <CheckCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Google / Firebase Auth Account Preserved</span>
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-400">
-                  Their Google user account is NOT deleted. Only their membership in TPS Battery House is removed.
-                </p>
-              </div>
-
-              <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-slate-300 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-blue-400">
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
-                  <span>Historical Data & Audit Trail Intact</span>
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-400">
-                  All past invoices created by this user, transaction receipts, and prior audit logs remain permanently preserved for accounting integrity.
-                </p>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setRemoveModalMember(null)}
-                className="flex-1 py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={handleConfirmRemoval}
-                className="flex-1 py-2 px-4 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-xs transition-all shadow-md disabled:opacity-50"
-              >
-                {actionLoading ? 'Removing...' : 'Remove Member'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                  <div className="flex-none w-[260px] text-[15px] text-[#A8A294] break-all">
+                    <div>Done by</div>
+                    <div className="text-[#F2EFE9] font-medium">
+                      {l.actorEmail || l.actorUid || 'System Administrator'}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

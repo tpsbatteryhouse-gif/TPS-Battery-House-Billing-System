@@ -933,7 +933,10 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
             {/* VIEW 6: STAFF ADMINISTRATION & RBAC */}
             {activeView === 'staff' && (
-              <StaffManagementView business={business} />
+              <StaffManagementView
+                business={business}
+                onBackToDashboard={() => setActiveView('dashboard')}
+              />
             )}
           </main>
 
