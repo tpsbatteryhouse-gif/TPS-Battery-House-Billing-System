@@ -898,9 +898,15 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                 syncError={customersError}
                 onRefresh={refreshCustomers}
                 loading={customersLoading}
+                onBackToDashboard={() => setActiveView('dashboard')}
                 onSelectCustomerForBill={(cust) => {
                   setInvoice((prev) => {
-                    const isB2B = Boolean(cust.gstin && cust.gstin.trim().length >= 10);
+                    const gstVal = cust.gstin || cust.gst || '';
+                    const isB2B = Boolean(
+                      (gstVal && gstVal.trim().length >= 10) ||
+                      cust.type === 'business' ||
+                      cust.customerType === 'b2b'
+                    );
                     return {
                       ...prev,
                       transactionType: isB2B ? TRANSACTION_TYPES.B2B : (prev.transactionType || TRANSACTION_TYPES.B2C),
@@ -915,8 +921,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                         state: cust.state || 'Kerala',
                         stateCode: cust.stateCode || '32',
                         pincode: cust.pincode || '679552',
-                        gstin: cust.gstin || '',
-                        pan: cust.pan || (cust.gstin && cust.gstin.length >= 12 ? cust.gstin.slice(2, 12) : ''),
+                        gstin: gstVal,
+                        pan: cust.pan || (gstVal && gstVal.length >= 12 ? gstVal.slice(2, 12) : ''),
                       },
                     };
                   });
