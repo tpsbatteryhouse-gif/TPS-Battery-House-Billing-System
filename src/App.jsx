@@ -198,8 +198,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       qty: 1,
       unit: product.unit || catCfg.defaultUnit || 'Nos',
       rate: Number(product.sellingPrice) || 0,
-      isTaxInclusive: product.isTaxInclusive !== undefined ? product.isTaxInclusive : true,
-      gstRate: Number(product.gstRate) || catCfg.defaultGstRate || 28,
+      isTaxInclusive: product.isTaxInclusive !== undefined ? Boolean(product.isTaxInclusive) : false,
+      gstRate: product.gstRate !== undefined && product.gstRate !== null && product.gstRate !== '' ? Number(product.gstRate) : (catCfg.defaultGstRate ?? 28),
     };
 
     setInvoice((prev) => ({

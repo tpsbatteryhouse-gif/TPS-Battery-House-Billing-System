@@ -127,8 +127,8 @@ export default function InvoiceForm({
         qty: 1,
         unit: preset.unit || catCfg.defaultUnit || 'Nos',
         rate: preset.price || preset.sellingPrice || 0,
-        isTaxInclusive: preset.isTaxInclusive !== undefined ? preset.isTaxInclusive : true,
-        gstRate: preset.gstRate || catCfg.defaultGstRate || 28,
+        isTaxInclusive: preset.isTaxInclusive !== undefined ? Boolean(preset.isTaxInclusive) : false,
+        gstRate: preset.gstRate !== undefined && preset.gstRate !== null && preset.gstRate !== '' ? Number(preset.gstRate) : (catCfg.defaultGstRate ?? 28),
         discount: 0,
       };
 
@@ -156,8 +156,8 @@ export default function InvoiceForm({
       qty: 1,
       unit: catCfg.defaultUnit || 'Nos',
       rate: 0,
-      isTaxInclusive: true,
-      gstRate: catCfg.defaultGstRate || 28,
+      isTaxInclusive: false,
+      gstRate: catCfg.defaultGstRate ?? 28,
       discount: 0,
     };
 

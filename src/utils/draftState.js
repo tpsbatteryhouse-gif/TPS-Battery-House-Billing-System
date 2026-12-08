@@ -85,7 +85,7 @@ export function createDraftSnapshot(invoice) {
       qty: Number(norm.qty) || 0,
       unit: norm.unit || 'Nos',
       rate: Number(norm.rate) || 0,
-      isTaxInclusive: norm.isTaxInclusive !== false,
+      isTaxInclusive: Boolean(norm.isTaxInclusive),
       gstRate: Number(norm.gstRate) || 0,
       discount: Number(norm.discount) || 0,
     };

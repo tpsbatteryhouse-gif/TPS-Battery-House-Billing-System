@@ -176,9 +176,10 @@ export function sanitizeInvoiceForFirestore(rawInvoice, user = null, isUpdate = 
 
   // Strict financial consistency verification:
   // Verifies that calculations, deductions, and tax totals are coherent
+  const businessStateCode = rawInvoice.businessSnapshot?.stateCode || '32';
   const consistency = verifyInvoiceFinancialConsistency(
     { ...rawInvoice, customer, items: normalizedItems },
-    customer.stateCode || '32'
+    businessStateCode
   );
   if (!consistency.isValid) {
     throw new Error(`Financial consistency check failed: ${consistency.error}`);

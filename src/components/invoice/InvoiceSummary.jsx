@@ -34,9 +34,17 @@ export default function InvoiceSummary({
   const payLine = `${payStatus} · ${payMode}`;
 
   // Average or predominant GST rate label
+  const items = Array.isArray(invoice?.items) ? invoice.items : [];
+  const allInclusive = items.length > 0 && items.every((it) => Boolean(it.isTaxInclusive));
+  const someInclusive = items.some((it) => Boolean(it.isTaxInclusive));
+  const gstSuffix = allInclusive
+    ? 'included'
+    : someInclusive
+      ? 'mixed incl./excl.'
+      : 'added';
   const gstLabel = isInterstate
-    ? 'IGST (already included)'
-    : 'GST (CGST + SGST included)';
+    ? `IGST (${gstSuffix})`
+    : `GST (CGST + SGST ${gstSuffix})`;
 
   const handleSaveAndPrint = async () => {
     if (isSaving || isPrinting) return;
@@ -120,7 +128,7 @@ export default function InvoiceSummary({
         {/* GST Breakdown */}
         {isInterstate ? (
           <div className="flex justify-between items-baseline gap-3 text-[#A8A294]">
-            <span>IGST</span>
+            <span>{gstLabel}</span>
             <span className="font-mono whitespace-nowrap">
               ₹{formatNumber(totals.totalIgst)}
             </span>

@@ -42,7 +42,7 @@ export default function InvoiceItemRow({
   if (item.warranty) subtitleParts.push(item.warranty);
   if (item.serialNo) subtitleParts.push(`SN: ${item.serialNo}`);
   if (item.subcategory) subtitleParts.push(item.subcategory);
-  const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : (item.category ? `${item.category.toUpperCase()} · GST ${item.gstRate || 18}%` : '');
+  const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : (item.category ? `${item.category.toUpperCase()} · GST ${item.gstRate ?? 18}%` : '');
 
   const categoryCfg = CATEGORY_CONFIG[item.category] || CATEGORY_CONFIG[PRODUCT_CATEGORIES.BATTERY];
   const hasErrors = errors && errors.length > 0;
@@ -224,7 +224,7 @@ export default function InvoiceItemRow({
               Tax Mode
             </label>
             <select
-              value={item.isTaxInclusive !== false ? 'inclusive' : 'exclusive'}
+              value={item.isTaxInclusive ? 'inclusive' : 'exclusive'}
               onChange={(e) => onUpdateItem(index, 'isTaxInclusive', e.target.value === 'inclusive')}
               className="w-full bg-[#0F1216] border border-[#7A7568] rounded-lg px-2.5 py-2 text-xs text-[#F2EFE9]"
             >

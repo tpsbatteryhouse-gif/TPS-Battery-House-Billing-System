@@ -25,6 +25,7 @@ import {
   normalizeInvoiceItem,
 } from '../utils/categories';
 import { ITEM_PRESETS } from '../utils/defaults';
+import { calculateInvoiceTotals } from '../utils/gstCalculations';
 
 function getInitialFormState(nextInvoiceNumber) {
   const now = new Date();
@@ -108,7 +109,7 @@ export default function QuickCreateInvoiceModal({
           category: cat,
           description: preset.name,
           hsn: preset.hsn || catCfg.defaultHsn,
-          gstRate: preset.gstRate || catCfg.defaultGstRate,
+          gstRate: preset.gstRate !== undefined && preset.gstRate !== null && preset.gstRate !== '' ? Number(preset.gstRate) : catCfg.defaultGstRate,
           qty: 1,
           unit: preset.unit || catCfg.defaultUnit,
           unitPrice: preset.price || 0,
@@ -155,14 +156,36 @@ export default function QuickCreateInvoiceModal({
     });
   };
 
-  // Calculate totals
-  const subtotal = formData.items.reduce((sum, item) => {
-    const qty = Math.max(0, Number(item.qty) || 0);
-    const price = Math.max(0, Number(item.unitPrice) || 0);
-    return sum + qty * price;
-  }, 0);
+  // Calculate totals using authoritative GST engine with integer rupee round-off
+  const normalizedItemsForTotals = formData.items.map((it, idx) =>
+    normalizeInvoiceItem({
+      id: it.id || `item-${idx + 1}`,
+      name: it.description,
+      category: it.category || PRODUCT_CATEGORIES.BATTERY,
+      specs: {},
+      hsn: it.hsn || (CATEGORY_CONFIG[it.category]?.defaultHsn || '8507'),
+      serialNo: '',
+      warranty: it.warranty || '36 Months',
+      qty: it.qty !== undefined && it.qty !== null && it.qty !== '' ? Math.max(0, Number(it.qty) || 0) : 1,
+      unit: it.unit || 'Nos',
+      rate: Math.max(0, Number(it.unitPrice) || 0),
+      isTaxInclusive: false,
+      gstRate: it.gstRate !== undefined && it.gstRate !== null && it.gstRate !== '' ? Number(it.gstRate) : (CATEGORY_CONFIG[it.category]?.defaultGstRate ?? 28),
+    })
+  );
 
-  const finalTotal = subtotal;
+  const quickTotals = calculateInvoiceTotals(
+    {
+      customer: { stateCode: '32' },
+      items: normalizedItemsForTotals,
+      scrapExchange: { enabled: false, amount: 0 },
+      additionalDiscount: 0,
+      roundOffManual: null,
+    },
+    '32'
+  );
+
+  const finalTotal = quickTotals.netPayable;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -221,22 +244,7 @@ export default function QuickCreateInvoiceModal({
         pincode: '679552',
         gstin: (formData.customerGstin || '').trim().toUpperCase(),
       },
-      items: formData.items.map((it, idx) =>
-        normalizeInvoiceItem({
-          id: it.id || `item-${idx + 1}`,
-          name: it.description,
-          category: it.category || PRODUCT_CATEGORIES.BATTERY,
-          specs: {},
-          hsn: it.hsn || (CATEGORY_CONFIG[it.category]?.defaultHsn || '8507'),
-          serialNo: '',
-          warranty: it.warranty || '36 Months',
-          qty: Number(it.qty) || 1,
-          unit: it.unit || 'Nos',
-          rate: Number(it.unitPrice) || 0,
-          isTaxInclusive: true,
-          gstRate: Number(it.gstRate) || (CATEGORY_CONFIG[it.category]?.defaultGstRate || 28),
-        })
-      ),
+      items: normalizedItemsForTotals,
       scrapExchange: {
         enabled: false,
         description: '',
@@ -244,6 +252,7 @@ export default function QuickCreateInvoiceModal({
       },
       additionalDiscount: 0,
       roundOffManual: null,
+      roundOff: quickTotals.roundOff,
       netPayable: finalTotal,
       notes: formData.notes,
       createdAt: getIsoTimestamp(),
