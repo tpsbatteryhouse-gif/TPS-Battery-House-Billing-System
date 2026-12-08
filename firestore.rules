@@ -569,7 +569,7 @@ service cloud.firestore {
                 resource.data.createdBy == request.auth.uid &&
                 resource.data.paymentStatus in ['Pending', 'Overdue'] &&
                 (
-                  resource.data.paymentStatus != 'Pending' ||
+                  !(resource.data.paymentStatus in ['Pending', 'Overdue']) ||
                   !(request.resource.data.paymentStatus in ['Paid', 'Cancelled']) ||
                   (
                     request.resource.data.netPayable == resource.data.netPayable &&
@@ -852,8 +852,10 @@ service cloud.firestore {
         allow create: if isActiveMember(businessId) &&
                          !exists(/databases/$(database)/documents/businesses/$(businessId)/invoice_numbers/$(safeNumber)) &&
                          isValidInvoiceReservation(request.resource.data, safeNumber) &&
+                         request.resource.data.createdBy == request.auth.uid &&
                          existsAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)) &&
-                         getAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)).data.invoiceNumber == request.resource.data.invoiceNumber;
+                         getAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)).data.invoiceNumber == request.resource.data.invoiceNumber &&
+                         getAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)).data.paymentStatus != 'Draft';
 
         // PERMANENT: Reservations can NEVER be updated or deleted under any circumstances (even by Admin!)
         // This guarantees that even if an invoice is deleted, its invoice number can NEVER be reused.

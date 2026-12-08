@@ -163,6 +163,16 @@ async function seedDatabase(testEnv) {
       }),
     );
 
+    await setDoc(
+      bizDoc(db, 'invoices', 'inv-manager-overdue'),
+      makeInvoicePayload('inv-manager-overdue', {
+        invoiceNumber: 'TPS/26-27/0005',
+        paymentStatus: 'Overdue',
+        financialYear: '2026-27',
+        createdBy: USERS.manager.uid,
+      }),
+    );
+
     await setDoc(bizDoc(db, 'staff_audit_logs', 'log-seed-1'), {
       id: 'log-seed-1',
       targetUid: USERS.userA.uid,
@@ -639,6 +649,58 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
       );
       assert.equal(mutateCreatedByErr.code, 'permission-denied');
       assert.equal(promoteWithoutReservationErr.code, 'permission-denied');
+    });
+
+    it('l) Staff batch-creating a Draft invoice paired with /invoice_numbers/{safeNumber} squatting is DENIED', async () => {
+      for (const actor of [USERS.userA, USERS.manager]) {
+        const db = dbFor(actor);
+        const batch = writeBatch(db);
+        const invoiceId = `inv-draft-squat-${actor.role}`;
+        const invoiceNumber = 'TPS/26-27/0099';
+
+        batch.set(
+          bizDoc(db, 'invoices', invoiceId),
+          makeInvoicePayload(invoiceId, {
+            invoiceNumber,
+            paymentStatus: 'Draft',
+            financialYear: '2026-27',
+            createdBy: actor.uid,
+          }),
+        );
+        batch.set(bizDoc(db, 'invoice_numbers', 'TPS_26-27_0099'), {
+          invoiceId,
+          invoiceNumber,
+          financialYear: '2026-27',
+          createdAt: '2026-12-08T10:15:00.000Z',
+          createdBy: actor.uid,
+        });
+
+        const err = await assertFails(batch.commit());
+        assert.equal(err.code, 'permission-denied');
+      }
+    });
+
+    it('m) Manager finalizing an Overdue invoice to Paid while altering netPayable/items is DENIED', async () => {
+      const db = dbFor(USERS.manager);
+      const overdueRef = bizDoc(db, 'invoices', 'inv-manager-overdue');
+
+      const alterNetPayableErr = await assertFails(
+        updateDoc(overdueRef, {
+          paymentStatus: 'Paid',
+          netPayable: 1,
+          updatedBy: USERS.manager.uid,
+        }),
+      );
+      const alterItemsErr = await assertFails(
+        updateDoc(overdueRef, {
+          paymentStatus: 'Paid',
+          items: [{ name: 'Tampered Battery', qty: 1, rate: 12000 }],
+          updatedBy: USERS.manager.uid,
+        }),
+      );
+
+      assert.equal(alterNetPayableErr.code, 'permission-denied');
+      assert.equal(alterItemsErr.code, 'permission-denied');
     });
   });
 });
