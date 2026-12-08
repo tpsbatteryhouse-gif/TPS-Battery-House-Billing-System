@@ -134,6 +134,35 @@ async function seedDatabase(testEnv) {
       }),
     );
 
+    await setDoc(
+      bizDoc(db, 'invoices', 'inv-seed-draft'),
+      makeInvoicePayload('inv-seed-draft', {
+        invoiceNumber: 'DRAFT-SEED-1',
+        paymentStatus: 'Draft',
+        createdBy: USERS.userA.uid,
+      }),
+    );
+
+    await setDoc(
+      bizDoc(db, 'invoices', 'inv-seed-cancelled'),
+      makeInvoicePayload('inv-seed-cancelled', {
+        invoiceNumber: 'TPS/26-27/0003',
+        paymentStatus: 'Cancelled',
+        financialYear: '2026-27',
+        createdBy: USERS.userB.uid,
+      }),
+    );
+
+    await setDoc(
+      bizDoc(db, 'invoices', 'inv-manager-pending'),
+      makeInvoicePayload('inv-manager-pending', {
+        invoiceNumber: 'TPS/26-27/0004',
+        paymentStatus: 'Pending',
+        financialYear: '2026-27',
+        createdBy: USERS.manager.uid,
+      }),
+    );
+
     await setDoc(bizDoc(db, 'staff_audit_logs', 'log-seed-1'), {
       id: 'log-seed-1',
       targetUid: USERS.userA.uid,
@@ -228,7 +257,7 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
       assert.equal(prodSnap.exists(), true);
     });
 
-    it('allows admin to manage settings, staff, and create audit logs', async () => {
+    it('allows admin to manage settings, staff, customers, products, and create audit logs', async () => {
       const db = dbFor(USERS.admin);
 
       await assertSucceeds(
@@ -236,6 +265,32 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
           businessName: 'TPS Batterys House',
           stateCode: '29',
           createdBy: USERS.admin.uid,
+        }),
+      );
+
+      await assertSucceeds(
+        setDoc(bizDoc(db, 'customers', 'cust-admin-1'), makeCustomerPayload({
+          id: 'cust-admin-1',
+          name: 'Admin Managed Customer',
+          createdBy: USERS.admin.uid,
+        })),
+      );
+      await assertSucceeds(
+        updateDoc(bizDoc(db, 'customers', 'cust-admin-1'), {
+          phone: '9999999999',
+          updatedBy: USERS.admin.uid,
+        }),
+      );
+
+      await assertSucceeds(
+        setDoc(bizDoc(db, 'products', 'prod-admin-1'), makeProductPayload('prod-admin-1', {
+          createdBy: USERS.admin.uid,
+        })),
+      );
+      await assertSucceeds(
+        updateDoc(bizDoc(db, 'products', 'prod-admin-1'), {
+          sellingPrice: 13000,
+          updatedBy: USERS.admin.uid,
         }),
       );
 
@@ -264,50 +319,112 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
 
       await assertSucceeds(batch.commit());
     });
+
+    it('allows admin to cancel a Paid invoice via update and delete a Draft invoice', async () => {
+      const db = dbFor(USERS.admin);
+
+      const paidRef = bizDoc(db, 'invoices', 'inv-seed-paid');
+      await assertSucceeds(
+        updateDoc(paidRef, {
+          paymentStatus: 'Cancelled',
+          updatedBy: USERS.admin.uid,
+        }),
+      );
+      const paidSnap = await getDoc(paidRef);
+      assert.equal(paidSnap.data().paymentStatus, 'Cancelled');
+
+      const draftRef = bizDoc(db, 'invoices', 'inv-seed-draft');
+      await assertSucceeds(deleteDoc(draftRef));
+      const draftSnap = await getDoc(draftRef);
+      assert.equal(draftSnap.exists(), false);
+    });
   });
 
-  describe('Security Trio Attack Proofs (Current Rules)', () => {
-    it('a) [CRITICAL-1] Admin deleting a finalized (Paid) invoice currently SUCCEEDS', async () => {
+  describe('Hardened RBAC Attack Proofs (All Denied)', () => {
+    it('a) Admin deleting a finalized (Paid), Pending, or Cancelled invoice is DENIED', async () => {
       const db = dbFor(USERS.admin);
-      await assertSucceeds(deleteDoc(bizDoc(db, 'invoices', 'inv-seed-paid')));
-      const afterSnap = await getDoc(bizDoc(db, 'invoices', 'inv-seed-paid'));
-      assert.equal(afterSnap.exists(), false);
-      console.log('[PoC CRITICAL-1] Admin delete Paid invoice -> ALLOWED (document deleted)');
+
+      const paidErr = await assertFails(deleteDoc(bizDoc(db, 'invoices', 'inv-seed-paid')));
+      const pendingErr = await assertFails(deleteDoc(bizDoc(db, 'invoices', 'inv-user-b-pending')));
+      const cancelledErr = await assertFails(deleteDoc(bizDoc(db, 'invoices', 'inv-seed-cancelled')));
+
+      for (const err of [paidErr, pendingErr, cancelledErr]) {
+        assert.equal(err.code, 'permission-denied');
+      }
     });
 
-    it('b) [CRITICAL-2] User A (cashier) creating an invoice with spoofed createdBy: userB_uid currently SUCCEEDS', async () => {
+    it('b) User A (cashier) creating an invoice with spoofed createdBy: userB_uid is DENIED', async () => {
       const db = dbFor(USERS.userA);
       const spoofRef = bizDoc(db, 'invoices', 'inv-spoofed-a1');
-      await assertSucceeds(
+      const err = await assertFails(
         setDoc(spoofRef, makeInvoicePayload('inv-spoofed-a1', { createdBy: USERS.userB.uid })),
       );
-      const snap = await getDoc(spoofRef);
-      assert.equal(snap.data().createdBy, USERS.userB.uid);
-      console.log(`[PoC CRITICAL-2a] Cashier User A created invoice with spoofed createdBy=${snap.data().createdBy} -> ALLOWED`);
+      assert.equal(err.code, 'permission-denied');
     });
 
-    it('c) [CRITICAL-2] Manager updating User B invoice and creating/deleting customer & product currently SUCCEEDS', async () => {
+    it('c) User A (manager) updating User B invoice is DENIED', async () => {
       const db = dbFor(USERS.manager);
-
-      await assertSucceeds(
+      const err = await assertFails(
         updateDoc(bizDoc(db, 'invoices', 'inv-user-b-pending'), {
           netPayable: 99999,
           updatedBy: USERS.manager.uid,
         }),
       );
-
-      const custRef = bizDoc(db, 'customers', 'cust-mgr-1');
-      await assertSucceeds(setDoc(custRef, makeCustomerPayload({ id: 'cust-mgr-1' })));
-      await assertSucceeds(deleteDoc(custRef));
-
-      const prodRef = bizDoc(db, 'products', 'prod-mgr-1');
-      await assertSucceeds(setDoc(prodRef, makeProductPayload('prod-mgr-1')));
-      await assertSucceeds(deleteDoc(prodRef));
-
-      console.log('[PoC CRITICAL-2b] Manager updated User B invoice + created/deleted customer & product -> ALLOWED');
+      assert.equal(err.code, 'permission-denied');
     });
 
-    it('d) Admin updating/deleting staff_audit_logs is DENIED (log immutability)', async () => {
+    it('d) User A (manager) creating, updating, or deleting a customer or product is DENIED', async () => {
+      const db = dbFor(USERS.manager);
+
+      const custCreateErr = await assertFails(
+        setDoc(bizDoc(db, 'customers', 'cust-mgr-1'), makeCustomerPayload({ id: 'cust-mgr-1' })),
+      );
+      const custUpdateErr = await assertFails(
+        updateDoc(bizDoc(db, 'customers', 'cust-1'), { name: 'Tampered Customer' }),
+      );
+      const custDeleteErr = await assertFails(deleteDoc(bizDoc(db, 'customers', 'cust-1')));
+
+      const prodCreateErr = await assertFails(
+        setDoc(bizDoc(db, 'products', 'prod-mgr-1'), makeProductPayload('prod-mgr-1')),
+      );
+      const prodUpdateErr = await assertFails(
+        updateDoc(bizDoc(db, 'products', 'prod-1'), { sellingPrice: 1 }),
+      );
+      const prodDeleteErr = await assertFails(deleteDoc(bizDoc(db, 'products', 'prod-1')));
+
+      for (const err of [
+        custCreateErr,
+        custUpdateErr,
+        custDeleteErr,
+        prodCreateErr,
+        prodUpdateErr,
+        prodDeleteErr,
+      ]) {
+        assert.equal(err.code, 'permission-denied');
+      }
+    });
+
+    it('e) User A (cashier or manager) injecting an unwhitelisted field on invoice update is DENIED', async () => {
+      const cashierDb = dbFor(USERS.userA);
+      const cashierErr = await assertFails(
+        updateDoc(bizDoc(cashierDb, 'invoices', 'inv-seed-draft'), {
+          notes: 'legit note',
+          unwhitelistedField: 'injected',
+        }),
+      );
+      assert.equal(cashierErr.code, 'permission-denied');
+
+      const managerDb = dbFor(USERS.manager);
+      const managerErr = await assertFails(
+        updateDoc(bizDoc(managerDb, 'invoices', 'inv-manager-pending'), {
+          notes: 'legit note',
+          adminOverride: true,
+        }),
+      );
+      assert.equal(managerErr.code, 'permission-denied');
+    });
+
+    it('f) Admin updating/deleting staff_audit_logs is DENIED (log immutability)', async () => {
       const db = dbFor(USERS.admin);
       const logRef = bizDoc(db, 'staff_audit_logs', 'log-seed-1');
 
@@ -316,10 +433,9 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
 
       assert.equal(updateErr.code, 'permission-denied');
       assert.equal(deleteErr.code, 'permission-denied');
-      console.log(`[PoC Audit Immutability] Admin update/delete staff_audit_logs -> DENIED (${updateErr.code}, ${deleteErr.code})`);
     });
 
-    it('e) User A (cashier) writing settings, members, staff_audit_logs, customers, products is DENIED', async () => {
+    it('g) User A (cashier) writing settings, members, staff_audit_logs, customers, products is DENIED', async () => {
       const db = dbFor(USERS.userA);
 
       const settingsErr = await assertFails(
@@ -361,7 +477,6 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
       for (const err of [settingsErr, membersErr, auditErr, custErr, prodErr]) {
         assert.equal(err.code, 'permission-denied');
       }
-      console.log('[PoC Cashier Deny] Cashier writes to settings/members/staff_audit_logs/customers/products -> DENIED (permission-denied)');
     });
   });
 });
