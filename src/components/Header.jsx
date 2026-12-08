@@ -6,11 +6,9 @@ export default function Header({
   activeView,
   setActiveView,
   onNewInvoice,
-  onOpenSettings,
   onOpenProfile,
   onSignOut,
   business,
-  totalInvoicesCount = 0,
 }) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -19,7 +17,6 @@ export default function Header({
   const authContext = useAuth();
   const user = authContext?.user;
   const member = authContext?.member;
-  const permissions = authContext?.permissions;
   const signOutUser = authContext?.signOutUser;
 
   const displayName = member?.displayName || user?.displayName || 'Navaneeth P.P';
@@ -219,7 +216,7 @@ export default function Header({
                     : 'text-[#F2EFE9] hover:text-white hover:bg-[#20262E]/60 font-semibold'
                 }`}
               >
-                {item.label}
+                {item.id === 'catalog' ? <span>Items</span> : <span>{item.label}</span>}
               </button>
             ))}
           </nav>

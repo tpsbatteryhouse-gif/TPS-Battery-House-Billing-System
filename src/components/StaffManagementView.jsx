@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   RefreshCw,
   Plus,
-  ArrowLeft,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth.js';

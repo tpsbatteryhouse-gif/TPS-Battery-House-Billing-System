@@ -5,8 +5,6 @@ import {
   Lock,
   Check,
   AlertCircle,
-  Building,
-  User,
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth.js';
 
@@ -16,12 +14,8 @@ export default function CustomerManagementView({
   onSaveCustomer,
   onDeleteCustomer,
   onBackToDashboard,
-  syncStatus = 'synced',
-  syncError = null,
-  onRefresh,
-  loading = false,
 }) {
-  const { permissions, user } = useAuth();
+  const { permissions } = useAuth();
   const canManage = Boolean(permissions?.canManageCustomers);
 
   // Search & Filter State
@@ -258,10 +252,6 @@ export default function CustomerManagementView({
     } finally {
       setConfirmId('');
     }
-  };
-
-  const pluralize = (count, singular, plural) => {
-    return `${count} ${count === 1 ? singular : plural}`;
   };
 
   return (

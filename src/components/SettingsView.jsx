@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Building2,
   CreditCard,
@@ -27,7 +27,7 @@ export default function SettingsView({
   setBusiness,
   onSave,
   onBackToDashboard,
-  syncStatus = 'synced',
+  _syncStatus = 'synced',
 }) {
   const { permissions, member } = useAuth();
   const canEdit = Boolean(permissions?.canManageSettings || member?.role === 'admin');
@@ -71,8 +71,10 @@ export default function SettingsView({
     setTimeout(() => setToastMessage(''), 3500);
   };
 
-  // Keep state updated if business prop updates from remote sync
-  useEffect(() => {
+  // Adjust state during render when business prop changes
+  const [prevBusiness, setPrevBusiness] = useState(business);
+  if (business !== prevBusiness) {
+    setPrevBusiness(business);
     if (business) {
       setFormData((prev) => ({
         ...prev,
@@ -94,7 +96,7 @@ export default function SettingsView({
         setConfirmAccNumber(business.bank.accountNumber);
       }
     }
-  }, [business]);
+  }
 
   // Field change handlers
   const handleRootChange = (field, value) => {
