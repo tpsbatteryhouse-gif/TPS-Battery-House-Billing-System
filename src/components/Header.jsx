@@ -20,7 +20,7 @@ export default function Header({
   const permissions = authContext?.permissions;
   const signOutUser = authContext?.signOutUser;
 
-  const displayName = member?.displayName || user?.displayName || 'Navaneeth P.P';
+  const displayName = member?.displayName || user?.displayName || 'Staff Member';
   const roleLabel =
     member?.role === 'admin'
       ? 'Administrator'

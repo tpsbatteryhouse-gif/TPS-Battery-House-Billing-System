@@ -3,46 +3,37 @@
 [![React](https://img.shields.io/badge/React-19.3.1-blue.svg)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite-8.3.5-646CFF.svg)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-3.4.19-38B2AC.svg)](https://tailwindcss.com/)
+[![Firebase](https://img.shields.io/badge/Firebase-13.2.0-FFCA28.svg)](https://firebase.google.com/)
 [![Oxlint](https://img.shields.io/badge/Oxlint-Clean-success.svg)](https://oxc.rs/)
 
-A modern, responsive, standalone Multi-Category GST Tax Invoice & Billing Web Application for **TPS BATTERYS HOUSE** (Padinarangadi, Thrithala, Palakkad, Kerala). Supports all four primary business categories: **Battery**, **Inverter**, **Solar**, and **Installation Services**, featuring a comprehensive Product Catalog, mixed-category line item billing, category performance insights, live Kerala statutory GST tax invoice preview, dynamic UPI payment QR codes, and lightweight client-side A4 vector PDF export.
+A modern, responsive Multi-Category GST Tax Invoice & Billing Web Application for **TPS BATTERYS HOUSE** (Padinarangadi, Thrithala, Palakkad, Kerala). Supports all four primary business categories — **Battery**, **Inverter**, **Solar**, and **Installation Services** — backed by **Firebase Authentication**, **Cloud Firestore** with declarative Security Rules, and **Cloud Functions for Firebase**.
 
 ---
 
 ## 1. Project Overview
 
-TPS BATTERYS HOUSE is an upgraded sales and invoice management system designed for comprehensive power and renewable energy dealerships selling batteries, home & commercial inverters, solar panels, solar PCUs/accessories, and installation services.
+TPS BATTERYS HOUSE is a sales, customer, catalog, and GST invoice management system built for power and renewable energy dealerships selling batteries, home & commercial inverters, solar panels, solar PCUs/accessories, and installation services.
 
-The application operates entirely on the client side using React 19 state and browser `localStorage`, providing instant page load times and zero network latency without requiring an external backend.
+### Architecture & Backend Integration
+- **Frontend:** React 19 + Vite + Tailwind CSS v3 SPA with context-based authentication state (`AuthContext`) and real-time Firestore service layers (`src/firebase/services/`).
+- **Authentication:** Firebase Authentication with persistent browser sessions and staff onboarding/approval workflows.
+- **Database & Security:** Cloud Firestore storing business settings, invoices, atomic invoice counters, product catalog, customers, staff memberships, and administrative audit logs, enforced by `firestore.rules` and `firestore.indexes.json`.
+- **Cloud Functions:** Server-side callable functions in `functions/index.js` for privileged staff lifecycle operations (approvals, role/status updates, session revocation, and member removal).
+
+### Role-Based Access Control (RBAC)
+Access is enforced both in the UI (`src/utils/permissions.js`) and server-side in `firestore.rules` across **Admin** and **Staff** roles:
+- **Admin (`admin`):** Full administrative authority across dashboard metrics, invoice creation/editing/deletion, catalog & customer management, business settings, and staff/role management.
+- **Staff — Store Manager (`manager`):** Operational management with invoice creation and issued-invoice correction authority, plus read access to catalog and customers (no invoice deletion, settings, or staff administration).
+- **Staff — Billing Cashier (`cashier`):** Front-desk point-of-sale billing for creating fresh GST invoices and recording payments, with read access to catalog and customers (no historical invoice edits, deletions, settings, or staff administration).
 
 ### Primary Features
-- **Transaction Type Classification (B2B, B2C, SEZ, Export, Deemed Export):** Dedicated selector for customer/transaction classifications:
-  - **B2B (Business-to-Business):** Highlights Buyer GSTIN with real-time 15-character format validation, buyer legal business name, billing/shipping addresses, and input tax credit (ITC) compliance.
-  - **B2C (Business-to-Consumer):** Streamlined consumer retail workflow, hides or optionalizes GSTIN, and prevents false validation blocks.
-  - **SEZ / Export / Deemed Export:** Configurable statutory transaction classifications with international/inter-state tax indicators.
-  - **Safe Legacy Inference:** Existing historical invoices seamlessly infer B2B vs B2C without mutating stored records.
-- **A4 Portrait Layout with Dynamic Bottom Alignment:** Modeled after authentic printed accounting invoices:
-  - True 210 × 297 mm portrait page geometry across browser preview, PDF export, and `@media print`.
-  - Dynamic vertical table line extension anchors the Subtotal, Amount in Words, Statutory GST Computation Table, boxed `Bill Amount`, Bank Details, Terms & Conditions, UPI QR, and Signature block towards the bottom margin (~284 mm) on single-page invoices.
-  - Seamless multi-page continuation for long invoices with repeating headers and non-overlapping footers.
-- **Guaranteed Save Data Integrity:** Permanent fix for silent invoice modification bugs:
-  - Zero-mutation state synchronization between editor and `localStorage`.
-  - Full decimal precision support for unit rates and fractional quantities (e.g. `1.5 kW`).
-  - Protection against repeated GST deductions on MRP-inclusive pricing.
-  - Non-destructive phone number normalization preserving country codes.
-- **Multi-Category Product System:** Native support for all four core business categories:
-  1. **Battery:** Automotive, Inverter, Tubular, SMF, VRLA, Lithium, Solar, and Two-Wheeler storage batteries with Ah, voltage, and technology specs.
-  2. **Inverter:** Home, Commercial, Solar, Hybrid, Off-Grid, and On-Grid Inverters/UPS with VA rating, power wattage, waveform, and phase specs.
-  3. **Solar:** Monocrystalline, Bifacial, TopCon solar panels, Solar PCUs, MPPT controllers, cables, and complete solar systems with Wp and kW ratings.
-  4. **Services:** Solar Installation, Inverter Setup, Battery Installation, Maintenance (AMC), and Repair services without forcing physical fields.
-- **Mixed-Category Invoices:** Supports adding multiple items from different categories (e.g., Battery + Inverter + Solar Panel + Installation Service) on a single invoice, with independent HSN/SAC codes, individual GST rates, and dynamic specifications.
-- **Product Catalog Management:** Centralized frontend catalog (`localStorage` key `tps_product_catalog`) with full CRUD operations, category filters, brand filters, live search, and 1-click "Add to Bill" integration.
-- **Category Sales Performance Dashboard:** Real-time business metrics (Total Invoices, Paid, Pending, Collected Revenue) alongside a category sales breakdown (Battery Sales, Inverter Sales, Solar Sales, Service Revenue) without double-counting mixed invoices.
-- **Category-Aware Filtering & Search:** Filter invoices by payment status (`Paid`, `Pending`, `Overdue`, `Draft`) and product category (`Battery`, `Inverter`, `Solar`, `Services`).
-- **Old Battery Scrap Buyback (Battery Exclusive):** Preserves trade-in scrap deduction exclusive to battery transactions with eligibility indicators.
-- **Statutory GST Tax Bill Studio:** Reverse tax-inclusive (MRP) and tax-exclusive calculations, multi-HSN statutory summary table, inter-state IGST and intra-state CGST/SGST support.
-- **Ultra-Lightweight Vector PDF:** Client-side vector A4 PDF export using `jspdf` (~80 KB to 96 KB) with selectable text, bottom-anchored financial summaries, and embedded UPI QR code matching the traditional layout.
-- **100% Backward Compatible:** Safe schema normalization for legacy invoices stored in `localStorage` without category or transaction type metadata.
+- **Transaction Type Classification (B2B, B2C, SEZ, Export, Deemed Export):** Dedicated selector for customer/transaction classifications with 15-character Buyer GSTIN validation for B2B and safe legacy inference.
+- **A4 Portrait Layout with Dynamic Bottom Alignment:** True 210 × 297 mm portrait page geometry across browser preview, vector PDF export (`jspdf`), and `@media print`, with multi-page continuation.
+- **Multi-Category Product System & Mixed-Category Invoices:** Supports **Battery**, **Inverter**, **Solar**, and **Services** items on a single invoice with independent HSN/SAC codes, GST rates, and technical specifications.
+- **Product Catalog & Customer Management:** Firestore-backed product catalog and customer directory with search, filters, and quick invoice pickers.
+- **Category Sales Performance Dashboard:** Business metrics and category sales breakdown without double-counting mixed invoices.
+- **Old Battery Scrap Buyback (Battery Exclusive):** Trade-in scrap deduction exclusive to battery transactions.
+- **Statutory GST Tax Bill Studio & UPI QR:** Reverse tax-inclusive (MRP) and tax-exclusive calculations, multi-HSN summary table, CGST/SGST and IGST support, and dynamic UPI payment QR codes (`qrcode`).
 
 ---
 
@@ -53,38 +44,40 @@ The application operates entirely on the client side using React 19 state and br
 | **Framework** | [React 19](https://react.dev/) | React 19.3.1 with functional components & hooks |
 | **Build Tool** | [Vite](https://vitejs.dev/) | Vite 8.3.5 with Hot Module Replacement (HMR) |
 | **Styling** | [Tailwind CSS v3](https://tailwindcss.com/) | Tailwind CSS 3.4.19 + PostCSS + Autoprefixer |
+| **Backend & Auth** | [Firebase](https://firebase.google.com/) | Firebase 13.2.0 (Auth, Cloud Firestore, Cloud Functions, Storage) |
 | **Icons** | [Lucide React](https://lucide.dev/) | Consistent, accessible iconography |
-| **Linter** | [Oxlint](https://oxc.rs/) | Rust-powered high-speed linter (0 warnings, 0 errors) |
-| **PDF Generation** | `jspdf` & `html2canvas` | Native vector & selectable text engine (40-85 KB) with compressed fallback |
+| **Linter** | [Oxlint](https://oxc.rs/) | Rust-powered high-speed linter |
+| **PDF Generation** | `jspdf` & `html2canvas` | Client-side vector A4 PDF export with selectable text |
 | **QR Code** | `qrcode` | Client-side Canvas/PNG QR rendering for UPI payments |
-| **Persistence** | Browser `localStorage` | Synchronous client storage with fallback seed data |
+| **Testing** | `node --test` & `@firebase/rules-unit-testing` | Unit tests and Firestore Security Rules emulator tests |
 
 ---
 
-## 3. Getting Started & Installation
+## 3. Getting Started & Verification
 
 ### Prerequisites
-- **Node.js:** v18.0.0 or higher (Tested on Node.js v24.14.0)
-- **Package Manager:** `npm` v9.0.0 or higher (Tested on npm 11.9.0)
+- **Node.js:** v18.0.0 or higher
+- **Package Manager:** `npm` v9.0.0 or higher
+- **Java (for Firestore Emulator):** Required when running `npm run test:rules` locally
 
 ### Installation
-Clone the repository and install dependencies:
-
 ```bash
 cd Amal
 npm install
 ```
 
+Configure Firebase environment variables in `.env` (see `.env.example` for required `VITE_FIREBASE_*` keys).
+
 ### Available Scripts
 
-| Command | Purpose | Output / Notes |
+| Command | Purpose | Notes |
 | :--- | :--- | :--- |
 | `npm run dev` | Starts local development server | Runs on `http://localhost:5173/` with HMR |
-| `npm run build` | Compiles production assets | Outputs optimized bundle to `dist/` |
-| `npm run lint` | Runs Oxlint across all source files | Checks JSX purity, imports, and syntax (0 warnings, 0 errors) |
-| `node scratch/test_save_integrity_suite.js` | Runs automated save integrity & layout test suite | Verifies 64 assertions across Tests A through J |
-| `node scratch/test_multi_category_suite.js` | Runs automated multi-category test suite | Verifies 41 unit & integration test cases |
-| `node scratch/test_traditional_invoice_suite.js` | Runs traditional template verification suite | Verifies 25 layout and data assertions |
+| `npm run lint` | Runs Oxlint across the codebase | Checks JSX purity, imports, and syntax |
+| `npm test` | Runs Node unit test suites | Executes `node --test tests/*.unit.test.mjs` |
+| `npm run test:rules` | Runs Firestore Security Rules tests | Executes `bash scripts/run-rules-tests.sh` against Firestore Emulator |
+| `npm run build` | Compiles production bundle | Outputs optimized assets to `dist/` |
+| `npm run preview` | Previews production build locally | Serves `dist/` via Vite preview |
 
 ---
 
@@ -92,47 +85,36 @@ npm install
 
 ```text
 Amal/
-├── .vscode/               # Workspace IDE settings
-├── dist/                  # Production build output
-├── docs/                  # Comprehensive project documentation
-│   ├── ARCHITECTURE.md    # Multi-category architecture & component hierarchy
-│   ├── USER_GUIDE.md      # Operator manual for catalog, multi-category billing, & PDF
-│   ├── DATA_MODEL.md      # Category schemas, invoice items, and storage keys
-│   ├── FINANCIAL_CALCULATIONS.md # Multi-HSN GST formulas, category sales, & rounding
-│   ├── TESTING.md         # Automated and manual verification test cases
-│   ├── SECURITY_AND_LIMITATIONS.md # LocalStorage limits, tax disclaimers, & privacy
-│   ├── AUDIT_REPORT.md    # Code audit findings & verification logs
-│   └── ROADMAP.md         # Phased plan for backend integration & database persistence
-├── public/                # Static public assets and favicon
+├── docs/                      # Architecture, user guide, data model, & testing docs
+├── functions/                 # Cloud Functions for Firebase (staff lifecycle callables)
+│   ├── index.js
+│   └── package.json
+├── public/                    # Static public assets and favicon
+├── scripts/                   # Admin recovery, counter init, and rules test runner
+│   ├── initialize-invoice-counter.js
+│   ├── recover-primary-admin.js
+│   └── run-rules-tests.sh
 ├── src/
-│   ├── components/        # Reusable React components
-│   │   ├── AllInvoicesView.jsx       # Category-filtered invoice list
-│   │   ├── BusinessSettingsModal.jsx # Store & bank configuration modal
-│   │   ├── CatalogItemPickerModal.jsx# Quick catalog search and item picker
-│   │   ├── Dashboard.jsx             # Category performance KPIs & distribution
-│   │   ├── FloatingActionButton.jsx  # Fixed bottom-right creation action
-│   │   ├── Header.jsx                # Navigation tabs, live digital clock, & profile
-│   │   ├── InvoiceForm.jsx           # Multi-category GST tax bill editor
-│   │   ├── InvoiceHistoryModal.jsx   # LocalStorage history viewer
-│   │   ├── InvoicePreview.jsx        # Live A4 GST invoice with category specs
-│   │   ├── ProductCatalogView.jsx    # Full product catalog management view
-│   │   ├── QuickCreateInvoiceModal.jsx # Fast multi-category invoice modal
-│   │   ├── UpiQrCode.jsx             # Dynamic UPI payment QR generator
-│   │   └── UserProfileModal.jsx      # Operator profile & simulated sign-in
-│   ├── data/
-│   │   └── mockData.js               # Mock user & initial invoice records
-│   ├── utils/
-│   │   ├── categories.js             # Centralized category config & catalog seed
-│   │   ├── defaults.js               # Business metadata & multi-category presets
-│   │   ├── gstCalculations.js        # Multi-HSN GST calculations & category totals
-│   │   ├── idGenerator.js            # Unique IDs and timestamp helpers
-│   │   ├── numberToWords.js          # Indian numbering currency words
-│   │   └── pdfExport.js              # Lightweight vector PDF generator
-│   ├── App.jsx            # Top-level state coordinator & view router
-│   ├── index.css          # Tailwind directives, print media, & scrollbars
-│   └── main.jsx           # React DOM application entry point
-├── package.json           # Dependencies and build scripts
-└── vite.config.js         # Vite bundler configuration
+│   ├── components/            # React UI components, modals, auth views, & invoice studio
+│   ├── context/               # AuthContext, auth constants, and useAuth hook
+│   ├── data/                  # Initial seed data & templates
+│   ├── firebase/              # Firebase initialization & Firestore service layer
+│   │   ├── firebase.js
+│   │   └── services/          # Invoice, product, customer, staff, & settings services
+│   ├── hooks/                 # Custom React hooks
+│   ├── utils/                 # GST calculations, RBAC permissions, state machines, PDF export
+│   ├── App.jsx                # Top-level state coordinator & view router
+│   ├── index.css              # Tailwind directives & print media styles
+│   └── main.jsx               # React DOM entry point
+├── tests/                     # Unit tests & Firestore Security Rules tests
+│   ├── gstCalculations.unit.test.mjs
+│   ├── security.rules.test.mjs
+│   └── stateMachines.unit.test.mjs
+├── firestore.rules            # Cloud Firestore RBAC security rules
+├── firestore.indexes.json     # Composite Firestore indexes
+├── firebase.json              # Firebase project & emulator configuration
+├── package.json               # Dependencies and verification scripts
+└── vite.config.js             # Vite bundler configuration
 ```
 
 ---
@@ -141,27 +123,23 @@ Amal/
 
 Detailed engineering and operator guides are maintained in the [`docs/`](docs/) directory:
 
-1. [**Architecture Guide**](docs/ARCHITECTURE.md) — Multi-category component architecture, data flow, and normalization.
+1. [**Architecture Guide**](docs/ARCHITECTURE.md) — Component architecture, data flow, and normalization.
 2. [**User Guide**](docs/USER_GUIDE.md) — Operator instructions for product catalog, mixed-category bills, and PDF export.
-3. [**Data Model Specification**](docs/DATA_MODEL.md) — Schemas for categories, line item specifications, and storage keys.
+3. [**Data Model Specification**](docs/DATA_MODEL.md) — Schemas for categories, line item specifications, and records.
 4. [**Financial & GST Calculations**](docs/FINANCIAL_CALCULATIONS.md) — Multi-HSN rules, category sales distribution, and trade-in deductions.
-5. [**Testing & Quality Assurance**](docs/TESTING.md) — Test suites A through J with verification logs.
-6. [**Security & Operational Limitations**](docs/SECURITY_AND_LIMITATIONS.md) — Storage boundary, mock authentication, and tax advisory notices.
-7. [**Engineering Audit Report**](docs/AUDIT_REPORT.md) — Architectural upgrade findings, validations, and test results.
-8. [**Development Roadmap**](docs/ROADMAP.md) — Phased backend integration, inventory management, and cloud sync.
+5. [**Testing & Quality Assurance**](docs/TESTING.md) — Verification suites and test cases.
+6. [**Security & Operational Limitations**](docs/SECURITY_AND_LIMITATIONS.md) — Security model and tax advisory notices.
 
 ---
 
 ## 6. Important Operational Notice
 
 > [!WARNING]
-> **Client-Side Storage Disclaimer:** This application stores all invoice records and product catalog entries in browser `localStorage` (`tps_invoice_records` and `tps_product_catalog`). Data is tied to the specific browser and machine. Clearing browser site data will remove local changes. Always save PDF backups.
->
 > **Tax Compliance Notice:** HSN codes and GST rates provided in defaults (`8507` @ 28% for batteries, `8504` @ 18% for inverters, `8541` @ 12% for solar devices, `9954` / `9987` @ 18% for services) are configurable presets. Operators must consult their certified tax advisor to verify applicable GST rates for specific equipment and bundled supplies.
 
 ---
 
-## 7. License & Credits
+## 7. Business Details
 
 - **Business Name:** TPS BATTERYS HOUSE
 - **GSTIN:** `32DIUPP1211B2ZN`
