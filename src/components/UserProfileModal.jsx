@@ -24,8 +24,8 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
 
   const displayName = member?.displayName || user?.displayName || MOCK_USER.name;
   const email = member?.email || user?.email || MOCK_USER.email;
-  const roleKey = member?.role || 'admin';
-  const roleCfg = ROLE_CONFIG[roleKey] || ROLE_CONFIG.admin;
+  const roleKey = member?.role || 'cashier';
+  const roleCfg = ROLE_CONFIG[roleKey] || ROLE_CONFIG.cashier;
   const uid = user?.uid || 'local-demo-uid';
 
   const avatarInitials = (displayName || 'U')

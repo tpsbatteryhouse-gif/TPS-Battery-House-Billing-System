@@ -75,7 +75,10 @@ export async function getOrInitAdminGuard(transaction, dbInstance, businessId, f
         exists: true,
       };
     }
-  } catch {}
+  } catch (err) {
+    console.error('[TrustedStaffBackend] Failed to read admin_guard in transaction:', err);
+    throw err;
+  }
 
   return {
     ref: guardRef,
@@ -142,7 +145,10 @@ export async function executeRoleChangeTransaction(
     );
     const snap = await getDocs(adminQuery);
     activeAdminDocs = snap.docs;
-  } catch {}
+  } catch (err) {
+    console.error('[TrustedStaffBackend] Failed to query active administrators:', err);
+    throw err;
+  }
 
   const memberRef = doc(dbInstance, 'businesses', businessId, 'members', targetUid);
   const logId = `audit_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -180,7 +186,10 @@ export async function executeRoleChangeTransaction(
         if (configSnap.exists()) {
           primaryUid = configSnap.data().primaryAdminUid;
         }
-      } catch {}
+      } catch (err) {
+        console.error('[TrustedStaffBackend] Failed to read primary admin config:', err);
+        throw err;
+      }
     }
 
     // Safeguard: Primary Admin cannot be demoted
@@ -276,7 +285,10 @@ export async function executeStatusChangeTransaction(
     );
     const snap = await getDocs(adminQuery);
     activeAdminDocs = snap.docs;
-  } catch {}
+  } catch (err) {
+    console.error('[TrustedStaffBackend] Failed to query active administrators:', err);
+    throw err;
+  }
 
   const memberRef = doc(dbInstance, 'businesses', businessId, 'members', targetUid);
   const logId = `audit_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -314,7 +326,10 @@ export async function executeStatusChangeTransaction(
         if (configSnap.exists()) {
           primaryUid = configSnap.data().primaryAdminUid;
         }
-      } catch {}
+      } catch (err) {
+        console.error('[TrustedStaffBackend] Failed to read primary admin config:', err);
+        throw err;
+      }
     }
 
     // Safeguard: Primary Admin cannot be disabled
@@ -607,14 +622,19 @@ export async function executeStaffUidMigrationTransaction(
       if (configSnap.exists() && configSnap.data().primaryAdminUid === oldUid) {
         isLegacyPrimaryAdmin = true;
       }
-    } catch {}
+    } catch (err) {
+      console.error('[TrustedStaffBackend] Failed to check legacy primary admin config:', err);
+      throw err;
+    }
 
     // 5. Check if target UID had a pending registration
     let pendingExists = false;
     try {
       const pendingSnap = await transaction.get(pendingRegRef);
       pendingExists = pendingSnap.exists();
-    } catch {}
+    } catch (err) {
+      console.warn('[TrustedStaffBackend] Optional pending registration check failed during migration:', err?.message || err);
+    }
 
     const now = new Date().toISOString();
 
@@ -738,7 +758,10 @@ export async function executeStaffRemovalTransaction(
     );
     const snap = await getDocs(adminQuery);
     activeAdminDocs = snap.docs;
-  } catch {}
+  } catch (err) {
+    console.error('[TrustedStaffBackend] Failed to query active administrators:', err);
+    throw err;
+  }
 
   const memberRef = doc(dbInstance, 'businesses', businessId, 'members', targetUid);
   const pendingRegRef = doc(dbInstance, 'businesses', businessId, 'pending_registrations', targetUid);
@@ -772,7 +795,10 @@ export async function executeStaffRemovalTransaction(
         if (configSnap.exists()) {
           primaryUid = configSnap.data().primaryAdminUid;
         }
-      } catch {}
+      } catch (err) {
+        console.error('[TrustedStaffBackend] Failed to read primary admin config:', err);
+        throw err;
+      }
     }
 
     // Safeguard: Primary Admin cannot be removed
@@ -798,7 +824,9 @@ export async function executeStaffRemovalTransaction(
     try {
       const pendingSnap = await transaction.get(pendingRegRef);
       pendingExists = pendingSnap.exists();
-    } catch {}
+    } catch (err) {
+      console.warn('[TrustedStaffBackend] Optional pending registration check failed during removal:', err?.message || err);
+    }
 
     // 6. Atomically delete member, cleanup pending registration, update guard, and record audit log
     transaction.delete(memberRef);

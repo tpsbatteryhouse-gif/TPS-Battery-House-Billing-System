@@ -11,6 +11,7 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import { formatINR } from '../utils/numberToWords';
+import { useAuth } from '../context/useAuth';
 
 export default function InvoiceHistoryModal({
   isOpen,
@@ -21,6 +22,8 @@ export default function InvoiceHistoryModal({
   onClearHistory,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const authContext = useAuth();
+  const canDelete = Boolean(authContext?.permissions?.canDeleteInvoice);
 
   if (!isOpen) return null;
 
@@ -71,7 +74,7 @@ export default function InvoiceHistoryModal({
             />
           </div>
 
-          {history.length > 0 && (
+          {canDelete && history.length > 0 && (
             <button
               type="button"
               onClick={onClearHistory}
@@ -159,14 +162,16 @@ export default function InvoiceHistoryModal({
                       <span>Load</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onDeleteInvoice(item.id || item.invoiceNumber)}
-                      className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
-                      title="Delete bill from records"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canDelete && item.paymentStatus === 'Draft' && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteInvoice(item.id || item.invoiceNumber)}
+                        className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
+                        title="Delete draft bill from records"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

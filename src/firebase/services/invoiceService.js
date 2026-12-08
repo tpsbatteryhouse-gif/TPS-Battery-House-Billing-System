@@ -745,48 +745,26 @@ export async function updateInvoicePaymentStatus(
 
   const existingData = snap.data();
   const isDraftNumber = existingData.invoiceNumber && existingData.invoiceNumber.startsWith('DRAFT');
+  const isDraft = existingData.paymentStatus === 'Draft' || isDraftNumber;
 
-  // If transitioning from temporary DRAFT number to active status, allocate sequential number
-  if (isDraftNumber && newStatus !== 'Draft') {
-    const invoiceDate = existingData.invoiceDate || new Date().toISOString().split('T')[0];
-    const fy = getFinancialYear(invoiceDate);
-    const prefix = getInvoicePrefix('TPS', invoiceDate);
-    const counterRef = doc(db, 'businesses', businessId, 'counters', `invoices_${fy}`);
-    const legacyCounterRef = doc(db, 'businesses', businessId, 'counters', 'invoices');
-
-    return await runTransaction(db, async (transaction) => {
-      const counterSnap = await transaction.get(counterRef);
-      let nextSeq = 1;
-      if (counterSnap.exists()) {
-        nextSeq = (Number(counterSnap.data().lastSeq) || 0) + 1;
-      } else {
-        const legacySnap = await transaction.get(legacyCounterRef);
-        if (legacySnap.exists() && legacySnap.data().prefix === prefix) {
-          nextSeq = (Number(legacySnap.data().lastSeq) || 0) + 1;
-        }
-      }
-
-      const allocatedNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
-      const counterData = {
-        lastSeq: nextSeq,
-        prefix,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user?.uid || 'system',
-      };
-
-      transaction.set(counterRef, counterData, { merge: true });
-      transaction.set(legacyCounterRef, counterData, { merge: true });
-
-      const updatePayload = {
+  // If transitioning from Draft to an issued status (Pending/Paid/etc.),
+  // atomically reserve sequential invoice number and invoice_numbers reservation via createInvoiceWithCounter.
+  if (isDraft && newStatus !== 'Draft') {
+    const issued = await createInvoiceWithCounter(
+      businessId,
+      {
+        ...existingData,
+        id: invoiceId,
         paymentStatus: newStatus,
-        invoiceNumber: allocatedNumber,
-        updatedAt: new Date().toISOString(),
-      };
-      if (user?.uid) updatePayload.updatedBy = user.uid;
-
-      transaction.update(docRef, updatePayload);
-      return { success: true, id: invoiceId, paymentStatus: newStatus, invoiceNumber: allocatedNumber };
-    });
+      },
+      user
+    );
+    return {
+      success: true,
+      id: invoiceId,
+      paymentStatus: issued.paymentStatus,
+      invoiceNumber: issued.invoiceNumber,
+    };
   }
 
   const updatePayload = {
@@ -802,14 +780,18 @@ export async function updateInvoicePaymentStatus(
 }
 
 /**
- * Permanently delete an invoice (Admin only)
+ * Permanently delete a Draft invoice (Admin only)
  */
-export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId) {
+export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId, dbInstance = db) {
   try {
     if (!invoiceId) {
       throw new Error('invoiceId is required for deletion.');
     }
-    const docRef = doc(db, 'businesses', businessId, 'invoices', invoiceId);
+    const docRef = doc(dbInstance, 'businesses', businessId, 'invoices', invoiceId);
+    const snap = await getDoc(docRef);
+    if (snap.exists() && snap.data()?.paymentStatus !== 'Draft') {
+      throw new Error('Only Draft invoices can be deleted. Issued invoices must be cancelled instead.');
+    }
     await deleteDoc(docRef);
     return { success: true, id: invoiceId };
   } catch (error) {

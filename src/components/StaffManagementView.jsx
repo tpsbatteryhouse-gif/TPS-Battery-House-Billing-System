@@ -24,6 +24,24 @@ import {
   normalizeEmail,
 } from '../firebase/services/staffService.js';
 
+const ROLE_OPTIONS = [
+  {
+    id: ROLES.CASHIER,
+    label: 'Cashier',
+    description: 'Billing & counter work. Cannot edit past bills or open Staff.',
+  },
+  {
+    id: ROLES.MANAGER,
+    label: 'Manager',
+    description: 'Everyday shop work. Cannot open the Staff page.',
+  },
+  {
+    id: ROLES.ADMIN,
+    label: 'Administrator',
+    description: 'Full access, including this Staff page.',
+  },
+];
+
 export default function StaffManagementView({ business, onBackToDashboard }) {
   const { user } = useAuth();
   const businessId = business?.id || DEFAULT_BUSINESS_ID;
@@ -48,7 +66,8 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
   const [openId, setOpenId] = useState(''); // UID with details expanded
   const [confirmId, setConfirmId] = useState(''); // UID with inline remove confirmation
   const [roleEditId, setRoleEditId] = useState(''); // UID with inline role editor
-  const [roleDraft, setRoleDraft] = useState('manager'); // 'manager' | 'admin'
+  const [roleDraft, setRoleDraft] = useState(ROLES.CASHIER);
+  const [pendingRoles, setPendingRoles] = useState({});
   const [copiedUid, setCopiedUid] = useState(null);
 
   // Add Staff Member Form State
@@ -57,7 +76,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
   const [form, setForm] = useState({
     name: '',
     email: '',
-    role: 'manager', // 'manager' | 'admin'
+    role: ROLES.CASHIER,
   });
 
   const showToast = (msg) => {
@@ -225,7 +244,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
       }
 
       setFormOpen(false);
-      setForm({ name: '', email: '', role: 'manager' });
+      setForm({ name: '', email: '', role: ROLES.CASHIER });
       setActiveTab('team');
       await loadData();
     } catch (err) {
@@ -308,12 +327,16 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
   // -------------------------------------------------------------
   // Approve Pending Request Handler
   // -------------------------------------------------------------
-  const handleApproveRequest = async (req) => {
+  const handleApproveRequest = async (req, selectedRole = ROLES.CASHIER) => {
     if (!req) return;
+    const assignedRole = [ROLES.CASHIER, ROLES.MANAGER, ROLES.ADMIN].includes(selectedRole)
+      ? selectedRole
+      : ROLES.CASHIER;
     try {
       setActionLoading(true);
-      await approveStaffMember(businessId, req.uid, ROLES.MANAGER, user);
-      showToast(`Approved request for "${req.displayName || req.email}". Assigned Manager role.`);
+      await approveStaffMember(businessId, req.uid, assignedRole, user);
+      const roleLabel = ROLE_CONFIGS[assignedRole]?.label || assignedRole;
+      showToast(`Approved request for "${req.displayName || req.email}". Assigned ${roleLabel} role.`);
       await loadData();
     } catch (err) {
       console.error('[StaffManagementView] Approve request failed:', err);
@@ -534,35 +557,23 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                 What should they be able to do?
               </div>
               <div className="flex flex-wrap gap-3.5">
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, role: 'manager' })}
-                  className={`flex-1 min-w-[260px] flex flex-col items-start gap-0.5 py-3 px-5 text-left rounded-xl transition-all ${
-                    form.role === 'manager'
-                      ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
-                      : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
-                  }`}
-                >
-                  <span className="text-[19px] sm:text-[20px] font-bold text-[#F2EFE9]">Manager</span>
-                  <span className="text-[15px] font-normal text-[#A8A294]">
-                    Everyday shop work. Cannot open the Staff page.
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, role: 'admin' })}
-                  className={`flex-1 min-w-[260px] flex flex-col items-start gap-0.5 py-3 px-5 text-left rounded-xl transition-all ${
-                    form.role === 'admin'
-                      ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
-                      : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
-                  }`}
-                >
-                  <span className="text-[19px] sm:text-[20px] font-bold text-[#F2EFE9]">Administrator</span>
-                  <span className="text-[15px] font-normal text-[#A8A294]">
-                    Full access, including this Staff page.
-                  </span>
-                </button>
+                {ROLE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setForm({ ...form, role: opt.id })}
+                    className={`flex-1 min-w-[220px] flex flex-col items-start gap-0.5 py-3 px-5 text-left rounded-xl transition-all ${
+                      form.role === opt.id
+                        ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
+                        : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
+                    }`}
+                  >
+                    <span className="text-[19px] sm:text-[20px] font-bold text-[#F2EFE9]">{opt.label}</span>
+                    <span className="text-[15px] font-normal text-[#A8A294]">
+                      {opt.description}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -792,35 +803,23 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                         Choose a new role for {p.displayName || p.name || 'this member'}
                       </div>
                       <div className="flex flex-wrap gap-3.5">
-                        <button
-                          type="button"
-                          onClick={() => setRoleDraft('manager')}
-                          className={`flex-1 min-w-[240px] flex flex-col items-start gap-0.5 py-3 px-4 text-left rounded-xl transition-all ${
-                            roleDraft === 'manager'
-                              ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
-                              : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
-                          }`}
-                        >
-                          <span className="text-[19px] font-bold text-[#F2EFE9]">Manager</span>
-                          <span className="text-[15px] font-normal text-[#A8A294]">
-                            Everyday shop work. Cannot open the Staff page.
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setRoleDraft('admin')}
-                          className={`flex-1 min-w-[240px] flex flex-col items-start gap-0.5 py-3 px-4 text-left rounded-xl transition-all ${
-                            roleDraft === 'admin'
-                              ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
-                              : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
-                          }`}
-                        >
-                          <span className="text-[19px] font-bold text-[#F2EFE9]">Administrator</span>
-                          <span className="text-[15px] font-normal text-[#A8A294]">
-                            Full access, including this Staff page.
-                          </span>
-                        </button>
+                        {ROLE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setRoleDraft(opt.id)}
+                            className={`flex-1 min-w-[200px] flex flex-col items-start gap-0.5 py-3 px-4 text-left rounded-xl transition-all ${
+                              roleDraft === opt.id
+                                ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516]'
+                                : 'bg-[#20262E] border border-[#7A7568]/50 hover:border-[#7A7568]'
+                            }`}
+                          >
+                            <span className="text-[19px] font-bold text-[#F2EFE9]">{opt.label}</span>
+                            <span className="text-[15px] font-normal text-[#A8A294]">
+                              {opt.description}
+                            </span>
+                          </button>
+                        ))}
                       </div>
                       <div className="flex flex-wrap gap-3 pt-1">
                         <button
@@ -848,7 +847,11 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                       <button
                         type="button"
                         onClick={() => {
-                          setRoleDraft(p.role === 'admin' ? 'admin' : 'manager');
+                          setRoleDraft(
+                            [ROLES.ADMIN, ROLES.MANAGER, ROLES.CASHIER].includes(p.role)
+                              ? p.role
+                              : ROLES.CASHIER
+                          );
                           setRoleEditId(p.id);
                           setConfirmId('');
                         }}
@@ -989,16 +992,35 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {!isApproved && (
-                      <button
-                        type="button"
-                        onClick={() => handleApproveRequest(r)}
-                        disabled={actionLoading}
-                        className="h-[48px] px-6 rounded-xl bg-[#F2A516] hover:bg-[#e09813] text-[#1F1A14] text-[17px] font-extrabold transition-all disabled:opacity-60"
-                      >
-                        {isRejected ? 'Approve now' : 'Approve'}
-                      </button>
+                      <>
+                        <select
+                          aria-label={`Role for ${r.displayName || r.email}`}
+                          value={pendingRoles[r.uid] || ROLES.CASHIER}
+                          onChange={(e) =>
+                            setPendingRoles((prev) => ({ ...prev, [r.uid]: e.target.value }))
+                          }
+                          disabled={actionLoading}
+                          className="h-[48px] px-3 rounded-xl bg-[#20262E] border border-[#7A7568]/60 text-[#F2EFE9] text-[15px] font-semibold focus:border-[#F2A516] focus:outline-none"
+                        >
+                          {ROLE_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleApproveRequest(r, pendingRoles[r.uid] || ROLES.CASHIER)
+                          }
+                          disabled={actionLoading}
+                          className="h-[48px] px-6 rounded-xl bg-[#F2A516] hover:bg-[#e09813] text-[#1F1A14] text-[17px] font-extrabold transition-all disabled:opacity-60"
+                        >
+                          {isRejected ? 'Approve now' : 'Approve'}
+                        </button>
+                      </>
                     )}
                     {isPending && (
                       <button

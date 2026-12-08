@@ -17,6 +17,7 @@ export default function Header({
   const authContext = useAuth();
   const user = authContext?.user;
   const member = authContext?.member;
+  const permissions = authContext?.permissions;
   const signOutUser = authContext?.signOutUser;
 
   const displayName = member?.displayName || user?.displayName || 'Navaneeth P.P';
@@ -86,20 +87,28 @@ export default function Header({
       isActive: activeView === 'customers',
       onClick: () => setActiveView('customers'),
     },
-    {
-      id: 'staff',
-      label: 'Staff',
-      isActive: activeView === 'staff',
-      onClick: () => setActiveView('staff'),
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      isActive: activeView === 'settings',
-      onClick: () => {
-        setActiveView('settings');
-      },
-    },
+    ...(permissions?.canManageStaff
+      ? [
+          {
+            id: 'staff',
+            label: 'Staff',
+            isActive: activeView === 'staff',
+            onClick: () => setActiveView('staff'),
+          },
+        ]
+      : []),
+    ...(permissions?.canManageSettings
+      ? [
+          {
+            id: 'settings',
+            label: 'Settings',
+            isActive: activeView === 'settings',
+            onClick: () => {
+              setActiveView('settings');
+            },
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -172,17 +181,19 @@ export default function Header({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDropdownOpen(false);
-                        setActiveView('settings');
-                      }}
-                      className="w-full px-4 py-2 text-left text-[#F2EFE9] hover:bg-[#20262E] flex items-center gap-2.5 transition-colors text-sm"
-                    >
-                      <SettingsIcon className="w-4 h-4 text-[#A8A294]" />
-                      <span>Store Settings</span>
-                    </button>
+                    {permissions?.canManageSettings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDropdownOpen(false);
+                          setActiveView('settings');
+                        }}
+                        className="w-full px-4 py-2 text-left text-[#F2EFE9] hover:bg-[#20262E] flex items-center gap-2.5 transition-colors text-sm"
+                      >
+                        <SettingsIcon className="w-4 h-4 text-[#A8A294]" />
+                        <span>Store Settings</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="py-1">

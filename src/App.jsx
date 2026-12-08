@@ -444,22 +444,26 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     }
   }, [invoice, invoices, member, totals.netPayable, saveDraft, handleSaveInvoiceInEditor, showToast, user, setInvoices]);
 
-  // Delete Invoice from dataset (Admin only)
+  // Delete Invoice from dataset (Admin only, Draft invoices only)
   const handleDeleteInvoice = async (idOrNumber) => {
-    if (permissions && !permissions.canDeleteInvoice) {
+    if (!permissions?.canDeleteInvoice) {
       alert('Access Denied: Only store administrators are authorized to delete invoices.');
       return;
     }
-    if (confirm('Are you sure you want to permanently delete this invoice record?')) {
+    const target = invoices.find((i) => i.id === idOrNumber || i.invoiceNumber === idOrNumber);
+    if (target && target.paymentStatus !== 'Draft') {
+      alert('Only Draft invoices can be deleted. Issued invoices can be cancelled instead.');
+      return;
+    }
+    if (confirm('Are you sure you want to permanently delete this draft invoice record?')) {
       try {
-        const target = invoices.find((i) => i.id === idOrNumber || i.invoiceNumber === idOrNumber);
         if (target && target.id) {
           await removeInvoice(target.id);
         }
         setInvoices((prev) =>
           prev.filter((i) => i.id !== idOrNumber && i.invoiceNumber !== idOrNumber)
         );
-        showToast('Invoice deleted.');
+        showToast('Draft invoice deleted.');
       } catch (err) {
         console.error('Failed to delete invoice:', err);
         alert(`Delete failed: ${err.message}`);
@@ -934,21 +938,53 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
             {/* VIEW 6: STAFF ADMINISTRATION & RBAC */}
             {activeView === 'staff' && (
-              <StaffManagementView
-                business={business}
-                onBackToDashboard={() => setActiveView('dashboard')}
-              />
+              permissions?.canManageStaff ? (
+                <StaffManagementView
+                  business={business}
+                  onBackToDashboard={() => setActiveView('dashboard')}
+                />
+              ) : (
+                <div className="max-w-xl mx-auto mt-12 bg-[#181C22] border border-[#2A3039] rounded-2xl p-8 text-center space-y-4">
+                  <h2 className="text-xl font-bold text-[#F2EFE9]">Access Denied</h2>
+                  <p className="text-sm text-[#A8A294]">
+                    Only store administrators can access Staff Administration.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('dashboard')}
+                    className="px-5 py-2.5 rounded-xl bg-[#F2A516] text-[#1F1A14] font-bold text-sm"
+                  >
+                    Back to Home
+                  </button>
+                </div>
+              )
             )}
 
             {/* VIEW 7: STORE SETTINGS & CONFIGURATION */}
             {activeView === 'settings' && (
-              <SettingsView
-                business={business}
-                setBusiness={setBusiness}
-                onSave={onSaveBusinessSettings}
-                syncStatus={settingsSyncStatus}
-                onBackToDashboard={() => setActiveView('dashboard')}
-              />
+              permissions?.canManageSettings ? (
+                <SettingsView
+                  business={business}
+                  setBusiness={setBusiness}
+                  onSave={onSaveBusinessSettings}
+                  syncStatus={settingsSyncStatus}
+                  onBackToDashboard={() => setActiveView('dashboard')}
+                />
+              ) : (
+                <div className="max-w-xl mx-auto mt-12 bg-[#181C22] border border-[#2A3039] rounded-2xl p-8 text-center space-y-4">
+                  <h2 className="text-xl font-bold text-[#F2EFE9]">Access Denied</h2>
+                  <p className="text-sm text-[#A8A294]">
+                    Only store administrators can access Store Settings.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('dashboard')}
+                    className="px-5 py-2.5 rounded-xl bg-[#F2A516] text-[#1F1A14] font-bold text-sm"
+                  >
+                    Back to Home
+                  </button>
+                </div>
+              )
             )}
           </main>
 

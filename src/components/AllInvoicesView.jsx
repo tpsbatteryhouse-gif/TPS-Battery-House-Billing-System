@@ -338,7 +338,8 @@ export default function AllInvoicesView({
             <div className="flex flex-col gap-3">
               {filteredInvoices.map((inv) => {
                 const invId = inv.id || inv.invoiceNumber;
-                const isConfirming = confirmDeleteId === invId;
+                const canDeleteThisInvoice = canDelete && inv.paymentStatus === 'Draft';
+                const isConfirming = canDeleteThisInvoice && confirmDeleteId === invId;
                 const statusStyle = getStatusStyle(inv.paymentStatus);
                 const displayNo = (inv.invoiceNumber || '').replace(/^TPS\//, '');
                 const clientName = inv.customer?.name || 'Walk-in Customer';
@@ -391,7 +392,7 @@ export default function AllInvoicesView({
                         >
                           Open
                         </button>
-                        {canDelete && (
+                        {canDeleteThisInvoice && (
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(invId)}

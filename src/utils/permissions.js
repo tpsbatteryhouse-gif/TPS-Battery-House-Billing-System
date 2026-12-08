@@ -3,7 +3,7 @@
  *
  * Enforces role definitions and granular capability checks across:
  * - Admin: Full operational & financial authority, settings & member management
- * - Manager: Operational management, catalog & customer management, no deletion/settings
+ * - Manager: Operational management & issued invoice corrections, view-only catalog/customers, no deletion/settings
  * - Cashier: Daily invoice creation & billing, view-only catalog & customers, restricted edits
  */
 
@@ -29,7 +29,7 @@ export const ROLE_CONFIG = Object.freeze({
     id: ROLES.MANAGER,
     label: 'Store Manager',
     badgeColor: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-    description: 'Operational store manager with catalog and customer management authority.',
+    description: 'Operational store manager with billing and issued-invoice correction authority.',
   },
   [ROLES.CASHIER]: {
     id: ROLES.CASHIER,
@@ -64,9 +64,9 @@ export const ROLE_PERMISSIONS = Object.freeze({
     canViewInvoices: true,
     canEditInvoice: true,
     canDeleteInvoice: false,
-    canManageCatalog: true,
+    canManageCatalog: false,
     canViewCatalog: true,
-    canManageCustomers: true,
+    canManageCustomers: false,
     canViewCustomers: true,
     canManageStaff: false,
     canManageSettings: false,
@@ -118,8 +118,14 @@ export function hasPermission(role, permissionKey) {
   return Boolean(perms[permissionKey]);
 }
 
-export function canDeleteInvoice(role) {
-  return hasPermission(role, 'canDeleteInvoice');
+export function canDeleteInvoice(role, invoice = null) {
+  if (!hasPermission(role, 'canDeleteInvoice')) {
+    return false;
+  }
+  if (invoice) {
+    return invoice.paymentStatus === 'Draft';
+  }
+  return true;
 }
 
 export function canEditInvoice(role) {

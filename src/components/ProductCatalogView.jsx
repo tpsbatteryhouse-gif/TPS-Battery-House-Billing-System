@@ -91,7 +91,7 @@ export default function ProductCatalogView({
   _loading = false,
 }) {
   const { permissions } = useAuth();
-  const canManage = permissions?.canManageCatalog ?? true;
+  const canManage = permissions?.canManageCatalog ?? false;
 
   const formRef = useRef(null);
 
