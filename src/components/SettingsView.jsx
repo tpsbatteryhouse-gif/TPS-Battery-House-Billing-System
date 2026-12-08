@@ -381,7 +381,7 @@ export default function SettingsView({
               role="tab"
               aria-selected={activeTab === 'business'}
               onClick={() => setActiveTab('business')}
-              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none ${
+              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
                 activeTab === 'business'
                   ? 'border-[#F2A516] text-[#FFC857] bg-[#3A2D0C]/40'
                   : 'border-transparent text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E]/40'
@@ -396,7 +396,7 @@ export default function SettingsView({
               role="tab"
               aria-selected={activeTab === 'bank'}
               onClick={() => setActiveTab('bank')}
-              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none ${
+              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
                 activeTab === 'bank'
                   ? 'border-[#F2A516] text-[#FFC857] bg-[#3A2D0C]/40'
                   : 'border-transparent text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E]/40'
@@ -411,7 +411,7 @@ export default function SettingsView({
               role="tab"
               aria-selected={activeTab === 'upi'}
               onClick={() => setActiveTab('upi')}
-              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none ${
+              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
                 activeTab === 'upi'
                   ? 'border-[#F2A516] text-[#FFC857] bg-[#3A2D0C]/40'
                   : 'border-transparent text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E]/40'
@@ -426,7 +426,7 @@ export default function SettingsView({
               role="tab"
               aria-selected={activeTab === 'invoice'}
               onClick={() => setActiveTab('invoice')}
-              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none ${
+              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
                 activeTab === 'invoice'
                   ? 'border-[#F2A516] text-[#FFC857] bg-[#3A2D0C]/40'
                   : 'border-transparent text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E]/40'
@@ -995,6 +995,7 @@ export default function SettingsView({
                           disabled={!canEdit}
                           value={term}
                           onChange={(e) => handleTermUpdate(index, e.target.value)}
+                          aria-label={`Term line ${index + 1}`}
                           placeholder="Type term line..."
                           className="flex-1 h-[46px] px-3.5 text-[15px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors disabled:opacity-60"
                         />
@@ -1002,6 +1003,7 @@ export default function SettingsView({
                           <button
                             type="button"
                             onClick={() => handleRemoveTerm(index)}
+                            aria-label={`Remove term line ${index + 1}`}
                             className="p-2 text-[#FF8A80] hover:text-white hover:bg-[#3A1714] rounded-lg transition-colors"
                             title="Remove term line"
                           >
@@ -1015,10 +1017,11 @@ export default function SettingsView({
 
                 {/* Invoice Footer Greeting Message */}
                 <div>
-                  <label className="block text-[15px] font-semibold text-[#F2EFE9] mb-1.5">
+                  <label htmlFor="settings-footer-text" className="block text-[15px] font-semibold text-[#F2EFE9] mb-1.5">
                     Invoice Footer Greeting / Note
                   </label>
                   <textarea
+                    id="settings-footer-text"
                     rows={3}
                     disabled={!canEdit}
                     value={formData.invoiceSettings?.footerText || ''}

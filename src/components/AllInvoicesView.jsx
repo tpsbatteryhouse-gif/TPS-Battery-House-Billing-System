@@ -344,7 +344,12 @@ export default function AllInvoicesView({
             </div>
           )}
 
-          {filteredInvoices.length === 0 ? (
+          {loading && filteredInvoices.length === 0 ? (
+            <div className="border border-[#2A3039] bg-[#12161B] rounded-xl p-8 sm:p-12 text-center text-[#A8A294] text-base sm:text-lg flex flex-col items-center gap-3">
+              <RefreshCw className="w-6 h-6 animate-spin text-[#F2A516]" />
+              <span>Loading bills...</span>
+            </div>
+          ) : filteredInvoices.length === 0 ? (
             <div className="border-2 border-dashed border-[#7A7568] rounded-xl p-8 sm:p-12 text-center text-[#A8A294] text-base sm:text-lg space-y-2">
               <p>No bills found. Try a different word, or pick All.</p>
             </div>

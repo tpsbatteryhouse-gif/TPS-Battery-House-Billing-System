@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   User,
@@ -19,6 +19,15 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
   const user = authContext?.user;
   const member = authContext?.member;
   const signOutUser = authContext?.signOutUser;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -55,7 +64,12 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="user-profile-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in"
+    >
       <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md shadow-2xl text-slate-100 overflow-hidden">
         {/* Header */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
@@ -64,13 +78,14 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
               <User className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">Staff Member Profile</h2>
+              <h2 id="user-profile-modal-title" className="text-sm font-bold text-white">Staff Member Profile</h2>
               <p className="text-[11px] text-slate-400">Firebase Google Authentication</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close profile modal"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
           >
             <X className="w-4 h-4" />
@@ -85,10 +100,10 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
               <img
                 src={user.photoURL}
                 alt={displayName}
-                className="w-13 h-13 rounded-2xl border border-slate-700 object-cover shadow-lg"
+                className="w-14 h-14 rounded-2xl border border-slate-700 object-cover shadow-lg"
               />
             ) : (
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 font-extrabold text-lg flex items-center justify-center shadow-lg shadow-amber-500/10">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 font-extrabold text-lg flex items-center justify-center shadow-lg shadow-amber-500/10">
                 {avatarInitials}
               </div>
             )}

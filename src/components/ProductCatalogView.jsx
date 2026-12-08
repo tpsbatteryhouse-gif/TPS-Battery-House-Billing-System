@@ -4,6 +4,8 @@ import {
   Check,
   AlertCircle,
   ArrowLeft,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import {
   PRODUCT_CATEGORIES,
@@ -86,9 +88,9 @@ export default function ProductCatalogView({
   onDeleteProduct,
   onBackToDashboard,
   _syncStatus = 'synced',
-  _syncError = null,
-  _onRefresh,
-  _loading = false,
+  syncError = null,
+  onRefresh,
+  loading = false,
 }) {
   const { permissions } = useAuth();
   const canManage = permissions?.canManageCatalog ?? false;
@@ -106,6 +108,7 @@ export default function ProductCatalogView({
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [toastType, setToastType] = useState('success');
 
   const [form, setForm] = useState({
     category: 'battery',
@@ -116,7 +119,8 @@ export default function ProductCatalogView({
     warranty: '',
   });
 
-  const showToast = (msg) => {
+  const showToast = (msg, type = 'success') => {
+    setToastType(type);
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 3000);
   };
@@ -267,7 +271,7 @@ export default function ProductCatalogView({
   const handleConfirmDelete = async (item) => {
     if (!canManage) {
       setConfirmingDeleteId(null);
-      showToast('Permission Denied: Only Store Managers and Admins can delete items.');
+      showToast('Permission Denied: Only Store Managers and Admins can delete items.', 'error');
       return;
     }
     if (deletingId) return;
@@ -288,7 +292,7 @@ export default function ProductCatalogView({
       showToast(`Removed "${item.name}".`);
     } catch (err) {
       console.error('Failed to delete item:', err);
-      showToast(`Could not delete item: ${err.message || 'Error occurred'}`);
+      showToast(`Could not delete item: ${err.message || 'Error occurred'}`, 'error');
       setConfirmingDeleteId(null);
     } finally {
       setDeletingId('');
@@ -357,8 +361,19 @@ export default function ProductCatalogView({
     <div className="w-full min-h-[calc(100vh-120px)] bg-[#0F1216] font-['Inter',system-ui,sans-serif] text-[#F2EFE9] text-[17px] leading-relaxed pb-20">
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#181C22] border border-[#2A3039] text-[#F2EFE9] px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-semibold animate-fade-in">
-          <Check className="w-4 h-4 text-[#6EE7A0]" />
+        <div
+          role="status"
+          className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-semibold animate-fade-in border ${
+            toastType === 'error'
+              ? 'bg-[#3A1714] border-[#6B2B26] text-[#FF8A80]'
+              : 'bg-[#181C22] border-[#2A3039] text-[#F2EFE9]'
+          }`}
+        >
+          {toastType === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-[#FF8A80] shrink-0" />
+          ) : (
+            <Check className="w-4 h-4 text-[#6EE7A0] shrink-0" />
+          )}
           <span>{toastMessage}</span>
         </div>
       )}
@@ -392,6 +407,27 @@ export default function ProductCatalogView({
             <span>Add a New Item</span>
           </button>
         </div>
+
+        {/* Sync Error Banner */}
+        {syncError && (
+          <div className="bg-[#3A1714] border border-[#6B2B26] rounded-xl p-4 text-[#FF8A80] font-semibold text-base flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span>{syncError}</span>
+            </div>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#20262E] hover:bg-[#2A3039] text-[#F2EFE9] text-sm font-bold border border-[#7A7568] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Add / Edit Form Panel */}
         {isFormOpen && (
@@ -644,11 +680,16 @@ export default function ProductCatalogView({
             </div>
           )}
 
-          {filteredProducts.length === 0 && (
+          {loading && catalog.length === 0 ? (
+            <div className="border border-[#2A3039] bg-[#181C22] rounded-xl p-10 text-center text-[#A8A294] text-lg flex flex-col items-center gap-3">
+              <Loader2 className="w-7 h-7 animate-spin text-[#F2A516]" />
+              <span>Loading items...</span>
+            </div>
+          ) : filteredProducts.length === 0 ? (
             <div className="border-2 border-dashed border-[#7A7568] rounded-xl p-8 text-center text-[#A8A294] text-lg">
               No items found. Try a different word, or pick All.
             </div>
-          )}
+          ) : null}
 
           {/* Cards Grid */}
           <div

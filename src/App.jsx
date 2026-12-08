@@ -714,7 +714,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                           <select
                             value={invoiceCopy}
                             onChange={(e) => setInvoiceCopy(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-400 font-medium focus:outline-none"
+                            aria-label="Invoice copy designation"
+                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-400 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
                           >
                             <option value="Original for Recipient">Original for Recipient</option>
                             <option value="Duplicate for Supplier">Duplicate for Supplier</option>
@@ -773,7 +774,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                     </div>
 
                     {/* Bottom Return Banner */}
-                    <div className="flex items-center justify-center gap-3 py-4 no-print">
+                    <div className="flex flex-wrap items-center justify-center gap-3 py-4 no-print">
                       <button
                         type="button"
                         onClick={() => {
@@ -861,7 +862,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                           <select
                             value={invoiceCopy}
                             onChange={(e) => setInvoiceCopy(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-medium focus:outline-none"
+                            aria-label="Invoice copy designation"
+                            className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
                           >
                             <option value="Original for Recipient">Original for Recipient</option>
                             <option value="Duplicate for Supplier">Duplicate for Supplier</option>

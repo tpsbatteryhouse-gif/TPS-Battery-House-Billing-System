@@ -68,6 +68,7 @@ export default function InvoiceItemRow({
               type="text"
               value={item.name || ''}
               onChange={(e) => onUpdateItem(index, 'name', e.target.value)}
+              aria-label="Product or service name"
               placeholder="Product or service name *"
               className="inv-fld h-10 sm:h-11 text-base font-bold mb-1"
             />
@@ -157,10 +158,11 @@ export default function InvoiceItemRow({
         <div className="mt-4 pt-4 border-t border-[#2A3039] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           {/* Item Name / Description Override */}
           <div className="sm:col-span-2">
-            <label className="text-[11px] text-[#A8A294] block mb-1">
+            <label htmlFor={`item-desc-${index}`} className="text-[11px] text-[#A8A294] block mb-1">
               Item Description
             </label>
             <input
+              id={`item-desc-${index}`}
               type="text"
               value={item.name || ''}
               onChange={(e) => onUpdateItem(index, 'name', e.target.value)}

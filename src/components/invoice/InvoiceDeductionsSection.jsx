@@ -50,6 +50,7 @@ export default function InvoiceDeductionsSection({
                 type="checkbox"
                 checked={invoice?.scrapExchange?.enabled || false}
                 onChange={(e) => onUpdateField('scrapExchange.enabled', e.target.checked)}
+                aria-label="Enable old battery scrap buyback"
                 className="sr-only peer"
               />
               <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
@@ -68,10 +69,11 @@ export default function InvoiceDeductionsSection({
           {invoice?.scrapExchange?.enabled && (
             <div className="pt-2 border-t border-slate-800/80 space-y-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-slate-300">
+                <label htmlFor="scrap-description" className="text-[11px] font-medium text-slate-300">
                   Scrap Battery Model / Description
                 </label>
                 <input
+                  id="scrap-description"
                   type="text"
                   value={invoice?.scrapExchange?.description || ''}
                   onChange={(e) => onUpdateField('scrapExchange.description', e.target.value)}
@@ -81,10 +83,11 @@ export default function InvoiceDeductionsSection({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-slate-300">
+                <label htmlFor="scrap-amount" className="text-[11px] font-medium text-slate-300">
                   Buyback Deduction Amount (₹) *
                 </label>
                 <input
+                  id="scrap-amount"
                   type="number"
                   min="0"
                   step="50"
@@ -112,10 +115,11 @@ export default function InvoiceDeductionsSection({
 
           <div className="space-y-3">
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-slate-300">
+              <label htmlFor="additional-discount" className="text-[11px] font-medium text-slate-300">
                 Special Additional Invoice Discount (₹)
               </label>
               <input
+                id="additional-discount"
                 type="number"
                 min="0"
                 step="10"
@@ -131,7 +135,7 @@ export default function InvoiceDeductionsSection({
 
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1">
-                <label className="text-[11px] font-medium text-slate-300 flex items-center gap-1 shrink-0">
+                <label htmlFor="manual-round-off" className="text-[11px] font-medium text-slate-300 flex items-center gap-1 shrink-0">
                   <Scale className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <span>Manual Round-off Adjustment (₹)</span>
                 </label>
@@ -144,6 +148,7 @@ export default function InvoiceDeductionsSection({
                 </button>
               </div>
               <input
+                id="manual-round-off"
                 type="number"
                 step="0.01"
                 value={invoice?.roundOffManual ?? ''}

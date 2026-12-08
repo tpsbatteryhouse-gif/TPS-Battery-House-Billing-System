@@ -5,6 +5,8 @@ import {
   Lock,
   Check,
   AlertCircle,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth.js';
 
@@ -14,6 +16,9 @@ export default function CustomerManagementView({
   onSaveCustomer,
   onDeleteCustomer,
   onBackToDashboard,
+  loading = false,
+  syncError = null,
+  onRefresh,
 }) {
   const { permissions } = useAuth();
   const canManage = Boolean(permissions?.canManageCustomers);
@@ -526,6 +531,27 @@ export default function CustomerManagementView({
           </section>
         )}
 
+        {/* Sync Error Banner */}
+        {syncError && (
+          <div className="bg-[#3A1714] border border-[#6B2B26] rounded-xl p-4 text-[#FF8A80] font-semibold text-base flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span>{syncError}</span>
+            </div>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#20262E] hover:bg-[#2A3039] text-[#F2EFE9] text-sm font-bold border border-[#7A7568] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Find a customer & Filter Controls */}
         <section
           aria-label="Find a customer"
@@ -605,7 +631,12 @@ export default function CustomerManagementView({
               : `Showing ${filteredCustomers.length} of ${allCount} customers`}
           </div>
 
-          {filteredCustomers.length === 0 ? (
+          {loading && customers.length === 0 ? (
+            <div className="border border-[#2A3039] bg-[#181C22] rounded-[14px] p-10 text-center text-[#A8A294] text-[18px] flex flex-col items-center gap-3">
+              <Loader2 className="w-7 h-7 animate-spin text-[#F2A516]" />
+              <span>Loading customers...</span>
+            </div>
+          ) : filteredCustomers.length === 0 ? (
             <div className="border-2 border-dashed border-[#7A7568] rounded-[14px] p-8 sm:p-12 text-center text-[#A8A294] text-[18px]">
               No customers found. Try a different word, or pick All.
             </div>
@@ -614,7 +645,7 @@ export default function CustomerManagementView({
               className="w-full"
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
                 gap: '20px',
                 alignItems: 'stretch',
               }}

@@ -121,7 +121,7 @@ export default function Header({
             <button
               type="button"
               onClick={() => setActiveView('dashboard')}
-              className="flex items-center gap-3 text-left focus:outline-none group cursor-pointer"
+              className="flex items-center gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 rounded-xl group cursor-pointer"
             >
               {/* Rounded Square Yellow Accent Logo */}
               <div className="w-11 h-11 rounded-xl bg-[#F2A516] text-[#1F1A14] font-black text-[18px] flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
@@ -142,7 +142,7 @@ export default function Header({
               <button
                 type="button"
                 onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                className="flex items-center gap-1.5 text-[14px] text-[#A8A294] hover:text-[#F2EFE9] transition-colors focus:outline-none cursor-pointer"
+                className="flex items-center gap-1.5 text-[14px] text-[#A8A294] hover:text-[#F2EFE9] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 rounded-md cursor-pointer"
                 aria-expanded={isDropdownOpen}
                 aria-label="User account and profile menu"
               >

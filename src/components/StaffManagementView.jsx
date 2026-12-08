@@ -505,7 +505,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
             </div>
 
             <div className="flex flex-wrap gap-4 sm:gap-5">
-              <div className="flex-1 min-w-[260px]">
+              <div className="flex-1 min-w-0 sm:min-w-[260px]">
                 <label
                   htmlFor="s-name"
                   className="block text-[16px] font-semibold text-[#F2EFE9] mb-1.5"
@@ -526,7 +526,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                 />
               </div>
 
-              <div className="flex-1 min-w-[320px]">
+              <div className="flex-1 min-w-0 sm:min-w-[320px]">
                 <label
                   htmlFor="s-email"
                   className="block text-[16px] font-semibold text-[#F2EFE9] mb-0.5"
@@ -664,14 +664,23 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
         {/* ========================================================= */}
         {activeTab === 'team' && (
           <section aria-label="Team" className="flex flex-col gap-4">
-            <div className="text-[17px] text-[#A8A294]">
-              {pluralize(staffList.length, 'person', 'people')} can use this app.
-            </div>
-
-            {staffList.length === 0 && !loading && (
-              <div className="border-2 border-dashed border-[#7A7568]/60 rounded-2xl p-8 text-center text-[#A8A294] text-[18px]">
-                No staff yet. Tap "Add a Staff Member".
+            {loading && staffList.length === 0 ? (
+              <div className="border border-[#2A3039] bg-[#181C22] rounded-2xl p-8 text-center text-[#A8A294] text-[18px] flex flex-col items-center gap-3">
+                <RefreshCw className="w-6 h-6 animate-spin text-[#F2A516]" />
+                <span>Loading staff records...</span>
               </div>
+            ) : (
+              <>
+                <div className="text-[17px] text-[#A8A294]">
+                  {pluralize(staffList.length, 'person', 'people')} can use this app.
+                </div>
+
+                {staffList.length === 0 && (
+                  <div className="border-2 border-dashed border-[#7A7568]/60 rounded-2xl p-8 text-center text-[#A8A294] text-[18px]">
+                    No staff yet. Tap "Add a Staff Member".
+                  </div>
+                )}
+              </>
             )}
 
             {staffList.map((p) => {
@@ -703,7 +712,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                       {getInitials(p.displayName || p.email)}
                     </div>
 
-                    <div className="flex-1 min-w-[260px]">
+                    <div className="flex-1 min-w-0 sm:min-w-[260px]">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="text-[21px] font-bold leading-tight text-[#F2EFE9]">
                           {p.displayName || p.name || 'Staff Member'}
@@ -888,7 +897,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                   {/* Inline Crimson Remove Confirmation Banner */}
                   {isConfirming && (
                     <div className="flex flex-wrap items-center gap-3 sm:gap-4 bg-[#3A1714] border border-[#6B2B26] rounded-xl p-4 sm:p-4.5 animate-fadeIn">
-                      <div className="flex-1 min-w-[280px] text-[17px] font-semibold text-[#F2EFE9]">
+                      <div className="flex-1 min-w-0 sm:min-w-[280px] text-[17px] font-semibold text-[#F2EFE9]">
                         Remove {p.displayName || p.name}? They will no longer be able to open the app.
                       </div>
                       <div className="flex items-center gap-2.5">
@@ -964,12 +973,12 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                 >
                   <div
                     aria-hidden="true"
-                    className="w-13 h-13 rounded-full bg-[#262B33] text-[#D8D2C4] text-[19px] font-bold flex items-center justify-center flex-none"
+                    className="w-14 h-14 rounded-full bg-[#262B33] text-[#D8D2C4] text-[19px] font-bold flex items-center justify-center flex-none"
                   >
                     {getInitials(r.displayName || r.email)}
                   </div>
 
-                  <div className="flex-1 min-w-[280px]">
+                  <div className="flex-1 min-w-0 sm:min-w-[280px]">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <span className="text-[20px] font-bold text-[#F2EFE9]">
                         {r.displayName || 'Google User'}
@@ -1083,7 +1092,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                     </div>
                   </div>
 
-                  <div className="flex-1 min-w-[280px]">
+                  <div className="flex-1 min-w-0 sm:min-w-[280px]">
                     <div className="text-[18px] font-bold text-[#F2EFE9]">
                       {l.targetName || l.targetEmail || 'Staff Member'}
                     </div>

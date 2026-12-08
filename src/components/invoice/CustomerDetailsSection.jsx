@@ -190,6 +190,7 @@ export default function CustomerDetailsSection({
                   setSearchQuery('');
                   setIsDropdownOpen(false);
                 }}
+                aria-label="Clear customer search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A8A294] hover:text-[#F2EFE9] p-1"
               >
                 <X className="w-4 h-4" />
@@ -201,14 +202,27 @@ export default function CustomerDetailsSection({
 
           {/* Autocomplete Results Dropdown */}
           {isDropdownOpen && matchingCustomers.length > 0 && (
-            <div className="absolute top-full left-0 right-0 mt-1.5 bg-[#12161B] border border-[#2A3039] rounded-xl shadow-2xl z-30 overflow-hidden divide-y divide-[#2A3039]">
+            <div
+              role="listbox"
+              aria-label="Matching customers"
+              className="absolute top-full left-0 right-0 mt-1.5 bg-[#12161B] border border-[#2A3039] rounded-xl shadow-2xl z-30 overflow-hidden divide-y divide-[#2A3039]"
+            >
               {matchingCustomers.map((cust) => {
                 const custIsB2B = Boolean(cust.gstin && cust.gstin.trim().length >= 10);
                 return (
                   <div
                     key={cust.id || cust.phone || cust.name}
+                    role="option"
+                    aria-selected={false}
+                    tabIndex={0}
                     onClick={() => handlePickMatch(cust)}
-                    className="p-3.5 hover:bg-[#20262E] cursor-pointer transition-colors flex items-center justify-between gap-3 text-sm"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handlePickMatch(cust);
+                      }
+                    }}
+                    className="p-3.5 hover:bg-[#20262E] focus:bg-[#20262E] focus:outline-none cursor-pointer transition-colors flex items-center justify-between gap-3 text-sm"
                   >
                     <div>
                       <div className="font-bold text-[#F2EFE9] flex items-center gap-2">

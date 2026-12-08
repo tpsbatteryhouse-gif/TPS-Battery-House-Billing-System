@@ -427,7 +427,15 @@ export default function Dashboard({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Card 1: Money received */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => setStatusFilter('paid')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setStatusFilter('paid');
+              }
+            }}
             className={`bg-[#181C22] border rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between ${
               statusFilter === 'paid'
                 ? 'border-[#6EE7A0]'
@@ -481,7 +489,15 @@ export default function Dashboard({
 
           {/* Card 3: Late payments */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => setStatusFilter('overdue')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setStatusFilter('overdue');
+              }
+            }}
             className={`bg-[#181C22] border rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between ${
               statusFilter === 'overdue'
                 ? 'border-[#FF8A80]'
@@ -501,7 +517,15 @@ export default function Dashboard({
 
           {/* Card 4: Bills made */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => setStatusFilter('all')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setStatusFilter('all');
+              }
+            }}
             className={`bg-[#181C22] border rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between ${
               statusFilter === 'all'
                 ? 'border-[#F2A516]'
@@ -741,6 +765,7 @@ export default function Dashboard({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
                 className="absolute right-3 top-3.5 text-[#9A9486] hover:text-[#F2EFE9] p-0.5"
                 title="Clear search"
               >
@@ -780,7 +805,16 @@ export default function Dashboard({
               return (
                 <div
                   key={b.id || b.invoiceNumber}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onOpenInvoice(b)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenInvoice(b);
+                    }
+                  }}
                   className="bg-[#12161B] border border-[#2A3039] hover:border-[#7A7568] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-6 cursor-pointer transition-all hover:bg-[#181C22] group"
                 >
                   {/* Customer & Item details */}
@@ -880,6 +914,7 @@ export default function Dashboard({
               <button
                 type="button"
                 onClick={() => setIsPendingModalOpen(false)}
+                aria-label="Close"
                 className="p-2 rounded-xl text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E] border border-transparent hover:border-[#2A3039] transition-all"
                 title="Close breakdown (Esc)"
               >
