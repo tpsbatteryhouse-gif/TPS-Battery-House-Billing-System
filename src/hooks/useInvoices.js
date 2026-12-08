@@ -16,6 +16,7 @@ import {
 } from '../firebase/services/invoiceMigration.js';
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
+import { getInvoiceLifecycle } from '../utils/draftState.js';
 
 export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {}) {
   const { user, member, permissions } = useAuth();
@@ -129,16 +130,9 @@ export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {
         return await saveInvoiceDraft(businessId, invoiceData, authUser);
       }
 
-      // Check if this invoice is an existing ALREADY-ISSUED invoice in dataset
-      const existingInv = invoices.find(
-        (i) => (i.id && i.id === invoiceData.id) || (i.invoiceNumber && i.invoiceNumber === invoiceData.invoiceNumber)
-      );
-
-      const isExistingIssued =
-        (existingInv && existingInv.paymentStatus !== 'Draft' && !existingInv.invoiceNumber?.startsWith('DRAFT')) ||
-        (Boolean(invoiceData.invoiceNumber) && !invoiceData.invoiceNumber.startsWith('DRAFT') && !invoiceData.invoiceNumber.includes('---'));
-
-      if (isExistingIssued) {
+      // Determine lifecycle strictly from persisted invoices (never infer persistence from invoiceNumber)
+      const lifecycle = getInvoiceLifecycle(invoiceData, invoices);
+      if (lifecycle === 'issued_pending' || lifecycle === 'issued_final') {
         return await updateInvoice(businessId, invoiceData.id, invoiceData, authUser);
       } else {
         const prefix = businessConfig.invoicePrefix || 'TPS/2026-27/';

@@ -71,6 +71,18 @@ export default function QuickCreateInvoiceModal({
   const [validationError, setValidationError] = useState('');
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setFormData(getInitialFormState(nextInvoiceNumber));
+      setValidationError('');
+      setSuccessMessage('');
+      setIsSubmitting(false);
+    }
+  }
 
   if (!isOpen) return null;
 
@@ -189,6 +201,7 @@ export default function QuickCreateInvoiceModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setValidationError('');
 
     // Validations
@@ -258,6 +271,7 @@ export default function QuickCreateInvoiceModal({
       createdAt: getIsoTimestamp(),
     };
 
+    setIsSubmitting(true);
     setSuccessMessage('Invoice successfully created!');
     setTimeout(() => {
       onSaveInvoice(newInvoice);
@@ -659,10 +673,11 @@ export default function QuickCreateInvoiceModal({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20"
+                disabled={isSubmitting}
+                className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20 disabled:opacity-60"
               >
                 <Save className="w-4 h-4 stroke-[2.5]" />
-                <span>Save Invoice</span>
+                <span>{isSubmitting ? 'Saving...' : 'Save Invoice'}</span>
               </button>
             </div>
           </div>

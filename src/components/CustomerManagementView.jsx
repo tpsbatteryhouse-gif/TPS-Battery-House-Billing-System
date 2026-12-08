@@ -25,6 +25,7 @@ export default function CustomerManagementView({
   // Expandable Details & Inline Delete Confirmations
   const [openId, setOpenId] = useState('');
   const [confirmId, setConfirmId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
 
   // Form State (Add / Edit)
   const [formOpen, setFormOpen] = useState(false);
@@ -241,15 +242,20 @@ export default function CustomerManagementView({
 
   // Delete Customer
   const handleConfirmDelete = async (cust) => {
-    if (!canManage) return;
+    if (!canManage || deletingId) return;
+    setDeletingId(cust.id);
     try {
       if (onDeleteCustomer) {
         await onDeleteCustomer(cust.id);
+      }
+      if (editCustomer?.id === cust.id) {
+        handleCloseForm();
       }
       showToast(`Customer "${cust.name}" deleted.`);
     } catch (err) {
       alert(`Failed to delete customer: ${err.message}`);
     } finally {
+      setDeletingId('');
       setConfirmId('');
     }
   };
@@ -739,15 +745,17 @@ export default function CustomerManagementView({
                           <div className="flex flex-wrap gap-2.5">
                             <button
                               type="button"
+                              disabled={deletingId === cust.id}
                               onClick={() => handleConfirmDelete(cust)}
-                              className="min-h-[46px] px-5 rounded-xl text-[16px] font-semibold text-[#F2EFE9] bg-[#7A1F18] hover:bg-[#8F251D] border-[1.5px] border-[#FF8A80] transition-colors"
+                              className="min-h-[46px] px-5 rounded-xl text-[16px] font-semibold text-[#F2EFE9] bg-[#7A1F18] hover:bg-[#8F251D] border-[1.5px] border-[#FF8A80] transition-colors disabled:opacity-60"
                             >
-                              Yes, delete
+                              {deletingId === cust.id ? 'Deleting...' : 'Yes, delete'}
                             </button>
                             <button
                               type="button"
+                              disabled={deletingId === cust.id}
                               onClick={() => setConfirmId('')}
-                              className="min-h-[46px] px-5 rounded-xl text-[16px] font-semibold text-[#F2EFE9] bg-[#20262E] hover:bg-[#2A3039] border-[1.5px] border-[#7A7568] transition-colors"
+                              className="min-h-[46px] px-5 rounded-xl text-[16px] font-semibold text-[#F2EFE9] bg-[#20262E] hover:bg-[#2A3039] border-[1.5px] border-[#7A7568] transition-colors disabled:opacity-60"
                             >
                               No, keep
                             </button>

@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_SETTINGS } from '../firebase/services/businessSettingsService.js';
 import { buildUpiUri } from '../utils/gstCalculations.js';
+import { CANONICAL_PAYMENT_MODES } from '../utils/draftState.js';
 import UpiQrCode from './UpiQrCode.jsx';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -61,6 +62,7 @@ export default function SettingsView({
     business?.bank?.accountNumber || DEFAULT_BUSINESS_SETTINGS.bank.accountNumber
   );
 
+  const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -71,11 +73,11 @@ export default function SettingsView({
     setTimeout(() => setToastMessage(''), 3500);
   };
 
-  // Adjust state during render when business prop changes
+  // Adjust state during render when business prop changes (only when not dirty)
   const [prevBusiness, setPrevBusiness] = useState(business);
   if (business !== prevBusiness) {
     setPrevBusiness(business);
-    if (business) {
+    if (business && !isDirty) {
       setFormData((prev) => ({
         ...prev,
         ...business,
@@ -92,18 +94,18 @@ export default function SettingsView({
           ...(business.invoiceSettings || {}),
         },
       }));
-      if (business.bank?.accountNumber) {
-        setConfirmAccNumber(business.bank.accountNumber);
-      }
+      setConfirmAccNumber(business.bank?.accountNumber || '');
     }
   }
 
   // Field change handlers
   const handleRootChange = (field, value) => {
+    setIsDirty(true);
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleBankChange = (field, value) => {
+    setIsDirty(true);
     setFormData((prev) => ({
       ...prev,
       bank: {
@@ -114,6 +116,7 @@ export default function SettingsView({
   };
 
   const handleUpiChange = (field, value) => {
+    setIsDirty(true);
     setFormData((prev) => ({
       ...prev,
       upi: {
@@ -124,6 +127,7 @@ export default function SettingsView({
   };
 
   const handleInvoiceSettingsChange = (field, value) => {
+    setIsDirty(true);
     setFormData((prev) => ({
       ...prev,
       invoiceSettings: {
@@ -198,7 +202,7 @@ export default function SettingsView({
       return;
     }
 
-    if (formData.bank?.accountNumber && confirmAccNumber && formData.bank.accountNumber !== confirmAccNumber) {
+    if (formData.bank?.accountNumber && confirmAccNumber !== (formData.bank?.accountNumber || '')) {
       setErrorMessage('Bank account numbers do not match. Please verify.');
       setActiveTab('bank');
       return;
@@ -236,6 +240,7 @@ export default function SettingsView({
         localStorage.setItem('tps_business_profile', JSON.stringify(payload));
       }
 
+      setIsDirty(false);
       setSaveSuccess(true);
       showToast('Store settings saved successfully to Cloud Firestore!');
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -252,6 +257,7 @@ export default function SettingsView({
     if (window.confirm('Reset all business information to official TPS BATTERYS HOUSE defaults?')) {
       setFormData({ ...DEFAULT_BUSINESS_SETTINGS });
       setConfirmAccNumber(DEFAULT_BUSINESS_SETTINGS.bank.accountNumber);
+      setIsDirty(true);
       setErrorMessage('');
       showToast('Restored official defaults. Tap "Save Changes" to apply.');
     }
@@ -271,6 +277,7 @@ export default function SettingsView({
       });
       setConfirmAccNumber(business?.bank?.accountNumber || '');
     }
+    setIsDirty(false);
     setErrorMessage('');
     showToast('Reverted uncommitted changes.');
   };
@@ -934,23 +941,24 @@ export default function SettingsView({
                       Default Payment Mode
                     </label>
                     <div className="flex flex-wrap gap-2 pt-1">
-                      {['Cash', 'UPI', 'Card', 'Bank Transfer'].map((mode) => {
+                      {CANONICAL_PAYMENT_MODES.map(({ value, label }) => {
+                        const currentDefault = formData.invoiceSettings?.defaultPaymentMode || 'Cash';
                         const isSelected =
-                          (formData.invoiceSettings?.defaultPaymentMode || 'Cash').toLowerCase() ===
-                          mode.toLowerCase();
+                          currentDefault.toLowerCase() === value.toLowerCase() ||
+                          currentDefault.toLowerCase() === label.toLowerCase();
                         return (
                           <button
-                            key={mode}
+                            key={value}
                             type="button"
                             disabled={!canEdit}
-                            onClick={() => handleInvoiceSettingsChange('defaultPaymentMode', mode)}
+                            onClick={() => handleInvoiceSettingsChange('defaultPaymentMode', value)}
                             className={`min-h-[42px] px-4 rounded-xl text-sm font-bold transition-all ${
                               isSelected
                                 ? 'bg-[#3A2D0C] border-2 border-[#F2A516] text-[#FFC857]'
                                 : 'bg-[#20262E] border border-[#7A7568]/60 text-[#F2EFE9] hover:border-[#7A7568]'
                             }`}
                           >
-                            {mode}
+                            {label}
                           </button>
                         );
                       })}

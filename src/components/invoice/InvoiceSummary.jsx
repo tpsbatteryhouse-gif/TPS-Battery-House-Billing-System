@@ -22,6 +22,8 @@ export default function InvoiceSummary({
   isPrinting = false,
   isPdfGenerating = false,
   isSaving = false,
+  isSaveDisabled = false,
+  saveDisabledReason = '',
 }) {
   const isB2B = invoice?.transactionType === 'B2B';
   const typeLabel = isB2B ? 'Business customer (B2B)' : 'Regular customer (B2C)';
@@ -29,7 +31,17 @@ export default function InvoiceSummary({
 
   const itemsCount = invoice?.items?.length || 0;
   const countText = `${itemsCount} ${itemsCount === 1 ? 'item' : 'items'}`;
-  const payStatus = invoice?.paymentStatus === 'Paid' ? 'Paid' : 'Pay later';
+  const status = invoice?.paymentStatus;
+  const payStatus =
+    status === 'Paid'
+      ? 'Paid'
+      : status === 'Draft'
+        ? 'Draft'
+        : status === 'Cancelled'
+          ? 'Cancelled'
+          : status === 'Overdue'
+            ? 'Overdue'
+            : 'Pay later';
   const payMode = invoice?.paymentMode || 'Cash';
   const payLine = `${payStatus} · ${payMode}`;
 
@@ -176,7 +188,8 @@ export default function InvoiceSummary({
         <button
           type="button"
           onClick={handleSaveAndPrint}
-          disabled={isPrinting || isSaving}
+          disabled={isPrinting || isSaving || isSaveDisabled}
+          title={isSaveDisabled ? saveDisabledReason : undefined}
           className="w-full h-14 sm:h-[60px] rounded-xl bg-[#F2A516] hover:bg-[#ffb52e] text-[#1F1A14] text-lg sm:text-xl font-extrabold flex items-center justify-center gap-2.5 transition-all shadow-lg hover:shadow-amber-500/20 disabled:opacity-50 cursor-pointer"
         >
           {isPrinting ? (
@@ -232,7 +245,8 @@ export default function InvoiceSummary({
             <button
               type="button"
               onClick={onSaveDraft}
-              disabled={isSaving}
+              disabled={isSaving || isSaveDisabled}
+              title={isSaveDisabled ? saveDisabledReason : undefined}
               className="text-xs sm:text-sm font-semibold text-[#A8A294] hover:text-[#F2EFE9] flex items-center gap-1.5 py-1 disabled:opacity-50"
             >
               <FileEdit className="w-4 h-4" />

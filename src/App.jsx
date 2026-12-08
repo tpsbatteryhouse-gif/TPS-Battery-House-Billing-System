@@ -32,7 +32,7 @@ import {
 import { canUserEditIssuedInvoice } from './utils/permissions';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
-import { DEFAULT_BUSINESS_ID } from './context/authConstants';
+import { DEFAULT_BUSINESS_ID, AUTH_STATUS } from './context/authConstants';
 import { useProductCatalog } from './hooks/useProductCatalog';
 import { useCustomers } from './hooks/useCustomers';
 import { useInvoices } from './hooks/useInvoices';
@@ -117,6 +117,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
   const [editorMode, setEditorMode] = useState('edit');
   const [isPdfGenerating, setIsPdfGenerating] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [isSavedFeedback, setIsSavedFeedback] = useState(false);
   const [invoiceCopy, setInvoiceCopy] = useState('Original for Recipient');
 
@@ -239,6 +240,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
   // Handle Saving bill from within the Full GST Billing Studio
   const handleSaveInvoiceInEditor = useCallback(async (statusOverride = null) => {
+    if (isSaving) return false;
     // Validate customer particulars before saving
     const customerName = (invoice?.customer?.name || '').trim();
     if (!customerName) {
@@ -253,6 +255,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       return false;
     }
 
+    setIsSaving(true);
     try {
       const stableId = invoice.id || ('inv-' + Date.now());
       const txType = inferTransactionType(invoice);
@@ -312,8 +315,10 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       }
       showToast(`Error saving invoice: ${displayMessage}`, 'error');
       return false;
+    } finally {
+      setIsSaving(false);
     }
-  }, [invoice, totals.netPayable, saveInvoice, showToast, setInvoices]);
+  }, [isSaving, invoice, totals.netPayable, saveInvoice, showToast, setInvoices]);
 
   // Dedicated Draft & Issued Invoice Persistence Handler (Save for later)
   const handleSaveDraftInEditor = useCallback(async () => {
@@ -647,6 +652,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                         catalog={catalog}
                         customers={customers}
                         business={business}
+                        member={member}
+                        persistedInvoices={invoices}
                         onSave={handleSaveInvoiceInEditor}
                         onSaveDraft={handleSaveDraftInEditor}
                         onReset={handleResetInvoice}
@@ -736,8 +743,9 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
                         <button
                           type="button"
-                          onClick={handleSaveInvoiceInEditor}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all shadow-md ${
+                          onClick={() => handleSaveInvoiceInEditor()}
+                          disabled={isSaving}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all shadow-md disabled:opacity-50 ${
                             isSavedFeedback
                               ? 'bg-emerald-600 text-white'
                               : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -821,6 +829,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                         catalog={catalog}
                         customers={customers}
                         business={business}
+                        member={member}
+                        persistedInvoices={invoices}
                         onSave={handleSaveInvoiceInEditor}
                         onSaveDraft={handleSaveDraftInEditor}
                         onReset={handleStartNewInvoice}
@@ -1025,12 +1035,15 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 }
 
 function AppWithSettings() {
+  const { authStatus } = useAuth();
   const {
     settings: business,
     setSettings: setBusiness,
     updateSettings,
     syncStatus: settingsSyncStatus,
-  } = useBusinessSettings(DEFAULT_BUSINESS_ID);
+  } = useBusinessSettings(DEFAULT_BUSINESS_ID, {
+    enabled: authStatus === AUTH_STATUS.AUTHORIZED,
+  });
 
   return (
     <ProtectedRoute business={business}>

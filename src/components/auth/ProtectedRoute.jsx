@@ -6,7 +6,7 @@ import LoginPage from './LoginPage';
 import UnauthorizedPage from './UnauthorizedPage';
 
 export default function ProtectedRoute({ children, business }) {
-  const { authStatus, signOutUser, refreshMembership } = useAuth();
+  const { user, authStatus, signOutUser, refreshMembership } = useAuth();
   const [isTimedOut, setIsTimedOut] = useState(false);
 
   // Guard against indefinite loading states
@@ -64,7 +64,7 @@ export default function ProtectedRoute({ children, business }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (refreshMembership) {
+                    if (user && refreshMembership) {
                       refreshMembership();
                     } else if (typeof window !== 'undefined') {
                       window.location.reload();

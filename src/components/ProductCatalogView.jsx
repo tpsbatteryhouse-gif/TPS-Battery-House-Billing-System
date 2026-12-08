@@ -99,6 +99,7 @@ export default function ProductCatalogView({
   const [searchQuery, setSearchQuery] = useState('');
   const [openDetailsId, setOpenDetailsId] = useState(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState('');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -269,12 +270,19 @@ export default function ProductCatalogView({
       showToast('Permission Denied: Only Store Managers and Admins can delete items.');
       return;
     }
+    if (deletingId) return;
 
+    setDeletingId(item.id);
     try {
       if (onDeleteProduct) {
         await onDeleteProduct(item.id);
       } else if (setCatalog) {
         setCatalog((prev) => prev.filter((p) => p.id !== item.id));
+      }
+      if (editingItem?.id === item.id) {
+        setIsFormOpen(false);
+        setEditingItem(null);
+        setFormError('');
       }
       setConfirmingDeleteId(null);
       showToast(`Removed "${item.name}".`);
@@ -282,6 +290,8 @@ export default function ProductCatalogView({
       console.error('Failed to delete item:', err);
       showToast(`Could not delete item: ${err.message || 'Error occurred'}`);
       setConfirmingDeleteId(null);
+    } finally {
+      setDeletingId('');
     }
   };
 
@@ -802,15 +812,17 @@ export default function ProductCatalogView({
                       <div className="flex flex-wrap gap-2.5">
                         <button
                           type="button"
+                          disabled={deletingId === item.id}
                           onClick={() => handleConfirmDelete(item)}
-                          className="min-h-[46px] px-4 text-base font-semibold text-[#FF8A80] bg-[#7A1F18] hover:bg-[#91251e] border-[1.5px] border-[#FF8A80] rounded-xl transition-all cursor-pointer"
+                          className="min-h-[46px] px-4 text-base font-semibold text-[#FF8A80] bg-[#7A1F18] hover:bg-[#91251e] border-[1.5px] border-[#FF8A80] rounded-xl transition-all cursor-pointer disabled:opacity-60"
                         >
-                          Yes, delete it
+                          {deletingId === item.id ? 'Deleting...' : 'Yes, delete it'}
                         </button>
                         <button
                           type="button"
+                          disabled={deletingId === item.id}
                           onClick={() => setConfirmingDeleteId(null)}
-                          className="min-h-[46px] px-4 text-base font-semibold text-[#F2EFE9] bg-[#20262E] hover:bg-[#28303a] border-[1.5px] border-[#7A7568] rounded-xl transition-all cursor-pointer"
+                          className="min-h-[46px] px-4 text-base font-semibold text-[#F2EFE9] bg-[#20262E] hover:bg-[#28303a] border-[1.5px] border-[#7A7568] rounded-xl transition-all cursor-pointer disabled:opacity-60"
                         >
                           No, keep it
                         </button>

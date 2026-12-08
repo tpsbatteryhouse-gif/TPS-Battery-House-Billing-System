@@ -10,6 +10,24 @@
 
 import { normalizeInvoiceItem } from './categories.js';
 
+export const CANONICAL_PAYMENT_MODES = [
+  { value: 'Cash', label: 'Cash' },
+  { value: 'UPI / QR Code', label: 'UPI' },
+  { value: 'Debit/Credit Card', label: 'Card' },
+  { value: 'Bank Transfer', label: 'Bank Transfer' },
+];
+
+export const VALID_PAYMENT_MODES = new Set([
+  'Cash',
+  'UPI / QR Code',
+  'Bank Transfer (NEFT/RTGS/IMPS)',
+  'Bank Transfer',
+  'Credit / Post-dated',
+  'Credit',
+  'Cheque',
+  'Debit/Credit Card',
+]);
+
 /**
  * Checks whether an invoice contains meaningful customer or product details.
  * Prevents saving empty or blank draft documents.
@@ -50,6 +68,32 @@ export function isIssuedInvoice(invoice) {
   if (typeof invoice.id === 'string' && invoice.id.startsWith('inv_draft_')) return false;
   const status = invoice.paymentStatus;
   return ['Pending', 'Paid', 'Cancelled', 'Overdue'].includes(status);
+}
+
+/**
+ * Determines the canonical lifecycle state of an invoice based solely on
+ * whether its ID exists in `persistedInvoices` (never inferred from `invoiceNumber`).
+ *
+ * @returns {'new' | 'draft' | 'issued_pending' | 'issued_final'}
+ */
+export function getInvoiceLifecycle(invoice, persistedInvoices = []) {
+  if (!invoice || typeof invoice !== 'object') return 'new';
+  const persisted = Array.isArray(persistedInvoices)
+    ? persistedInvoices.find((i) => i && i.id && i.id === invoice.id)
+    : null;
+  if (!persisted) return 'new';
+
+  const status = persisted.paymentStatus || invoice.paymentStatus;
+  if (
+    status === 'Draft' ||
+    (typeof persisted.invoiceNumber === 'string' && persisted.invoiceNumber.startsWith('DRAFT'))
+  ) {
+    return 'draft';
+  }
+  if (status === 'Paid' || status === 'Cancelled') {
+    return 'issued_final';
+  }
+  return 'issued_pending';
 }
 
 /**

@@ -1,7 +1,6 @@
 import React from 'react';
 import { INVOICE_STATUSES } from '../../data/mockData';
-
-const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank transfer'];
+import { CANONICAL_PAYMENT_MODES } from '../../utils/draftState';
 
 export default function InvoicePaymentSection({
   invoice,
@@ -11,7 +10,7 @@ export default function InvoicePaymentSection({
   const isPaid = currentStatus === INVOICE_STATUSES.PAID;
   const isPending = currentStatus === INVOICE_STATUSES.PENDING || currentStatus === INVOICE_STATUSES.OVERDUE;
   const currentMode = invoice?.paymentMode || 'Cash';
-  const isUpi = currentMode.toLowerCase() === 'upi';
+  const isUpi = currentMode === 'UPI / QR Code' || currentMode.toLowerCase() === 'upi';
 
   const setStatus = (status) => {
     onUpdateField('paymentStatus', status);
@@ -66,16 +65,18 @@ export default function InvoicePaymentSection({
           Payment method
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {PAYMENT_MODES.map((mode) => {
-            const isSelected = currentMode.toLowerCase() === mode.toLowerCase();
+          {CANONICAL_PAYMENT_MODES.map(({ value, label }) => {
+            const isSelected =
+              currentMode.toLowerCase() === value.toLowerCase() ||
+              currentMode.toLowerCase() === label.toLowerCase();
             return (
               <button
-                key={mode}
+                key={value}
                 type="button"
-                onClick={() => setMode(mode)}
+                onClick={() => setMode(value)}
                 className={`inv-pill ${isSelected ? 'on' : ''}`}
               >
-                {mode}
+                {label}
               </button>
             );
           })}

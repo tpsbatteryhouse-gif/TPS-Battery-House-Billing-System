@@ -28,7 +28,7 @@ import {
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
 
-export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID) {
+export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled = true } = {}) {
   const { user, permissions } = useAuth();
 
   // 1. Synchronous initial state from localStorage cache
@@ -76,6 +76,10 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID) {
 
   // 3. Real-time Firestore synchronization
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
     let isMounted = true;
 
     const unsubscribe = subscribeToBusinessSettings(
@@ -108,12 +112,12 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID) {
       isMounted = false;
       unsubscribe();
     };
-  }, [businessId]);
+  }, [businessId, enabled]);
 
   // 3b. Real-time synchronization of restricted financial details (Admin only)
   // Cashiers and Managers are strictly excluded to prevent 403 permission-denied errors
   useEffect(() => {
-    if (!permissions?.canManageSettings) return;
+    if (!enabled || !permissions?.canManageSettings) return;
 
     let isMounted = true;
     const unsubscribeFin = subscribeToFinancialDetails(
@@ -142,11 +146,11 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID) {
       isMounted = false;
       unsubscribeFin();
     };
-  }, [businessId, permissions?.canManageSettings]);
+  }, [businessId, enabled, permissions?.canManageSettings]);
 
   // 4. Background Safe Idempotent Migration for Admin
   useEffect(() => {
-    if (!permissions?.canManageSettings || isMigratingRef.current) return;
+    if (!enabled || !permissions?.canManageSettings || isMigratingRef.current) return;
 
     if (isBusinessSettingsMigrationNeeded()) {
       isMigratingRef.current = true;
@@ -163,7 +167,7 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID) {
           isMigratingRef.current = false;
         });
     }
-  }, [businessId, permissions?.canManageSettings, user]);
+  }, [businessId, enabled, permissions?.canManageSettings, user]);
 
   // 5. Update settings (Admin only)
   const updateSettings = useCallback(
@@ -217,7 +221,7 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID) {
 
   return {
     settings,
-    loading,
+    loading: enabled ? loading : false,
     error,
     isOnline,
     isSaving,

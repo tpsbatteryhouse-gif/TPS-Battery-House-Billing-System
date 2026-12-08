@@ -544,26 +544,6 @@ export async function createInvoiceWithCounter(
         const currentSeq = Number(data.lastSeq) || 0;
         let nextSeq = currentSeq + 1;
 
-        // Determine final invoice number:
-        let finalInvNumber = invoiceData.invoiceNumber;
-        const isPlaceholder = !finalInvNumber ||
-          finalInvNumber.startsWith('DRAFT') ||
-          finalInvNumber.endsWith('/000') ||
-          !finalInvNumber.includes('/');
-
-        if (isPlaceholder) {
-          finalInvNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
-        } else {
-          // If user supplied an explicit invoice number, update counter to at least that number
-          const numMatch = finalInvNumber.match(/(\d+)$/);
-          if (numMatch) {
-            const parsedNum = parseInt(numMatch[1], 10);
-            if (!isNaN(parsedNum) && parsedNum >= nextSeq) {
-              nextSeq = parsedNum;
-            }
-          }
-        }
-
         const invoiceId = invoiceData.id || `inv_${Date.now()}_${String(nextSeq).padStart(3, '0')}`;
         const invoiceDocRef = doc(firestoreDb, 'businesses', businessId, 'invoices', invoiceId);
 
@@ -573,6 +553,30 @@ export async function createInvoiceWithCounter(
         const existingCreatedAt = isExistingDoc ? existingInvoiceSnap.data()?.createdAt : null;
         const existingCreatedBy = isExistingDoc ? existingInvoiceSnap.data()?.createdBy : null;
         const existingBusinessSnapshot = isExistingDoc ? existingInvoiceSnap.data()?.businessSnapshot : null;
+
+        // Determine final invoice number:
+        // Always allocate a fresh atomic sequential number if invoiceNumber is a placeholder
+        // OR not yet reserved for this invoiceId (prevents concurrent cashier peek collisions).
+        const rawInvNumber = invoiceData.invoiceNumber;
+        const isPlaceholder = !rawInvNumber ||
+          rawInvNumber.startsWith('DRAFT') ||
+          rawInvNumber.endsWith('/000') ||
+          rawInvNumber.includes('---') ||
+          !rawInvNumber.includes('/');
+
+        let isReservedForThisInvoice = false;
+        if (!isPlaceholder) {
+          const candidateSafeNum = rawInvNumber.replace(/\//g, '_');
+          const candidateReservationRef = doc(firestoreDb, 'businesses', businessId, 'invoice_numbers', candidateSafeNum);
+          const candidateReservationSnap = await transaction.get(candidateReservationRef);
+          isReservedForThisInvoice =
+            candidateReservationSnap.exists() &&
+            candidateReservationSnap.data()?.invoiceId === invoiceId;
+        }
+
+        const finalInvNumber = (isPlaceholder || !isReservedForThisInvoice)
+          ? `${prefix}${String(nextSeq).padStart(3, '0')}`
+          : rawInvNumber;
 
         const snapshot = invoiceData.businessSnapshot ||
           existingBusinessSnapshot ||
@@ -597,7 +601,7 @@ export async function createInvoiceWithCounter(
         const safeNum = finalInvNumber.replace(/\//g, '_');
         const reservationRef = doc(firestoreDb, 'businesses', businessId, 'invoice_numbers', safeNum);
         const reservationSnap = await transaction.get(reservationRef);
-        if (reservationSnap.exists()) {
+        if (reservationSnap.exists() && reservationSnap.data()?.invoiceId !== invoiceId) {
           throw new Error(`Invoice number "${finalInvNumber}" is already in use and cannot be duplicated.`);
         }
 

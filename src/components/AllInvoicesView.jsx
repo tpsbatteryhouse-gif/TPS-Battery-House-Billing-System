@@ -69,6 +69,20 @@ export default function AllInvoicesView({
   const [selectedFilter, setSelectedFilter] = useState('all'); // 'all', 'paid', 'pending', 'overdue', 'draft'
   const [sortBy, setSortBy] = useState('new'); // 'new', 'old', 'high', 'low'
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
+
+  const handleConfirmDelete = async (invId) => {
+    if (deletingId) return;
+    setDeletingId(invId);
+    try {
+      if (onDeleteInvoice) {
+        await onDeleteInvoice(invId);
+      }
+    } finally {
+      setDeletingId('');
+      setConfirmDeleteId('');
+    }
+  };
 
   const authContext = useAuth();
   const canDelete = Boolean(authContext?.permissions?.canDeleteInvoice);
@@ -413,18 +427,17 @@ export default function AllInvoicesView({
                         <div className="flex items-center gap-3 shrink-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              setConfirmDeleteId('');
-                              onDeleteInvoice(invId);
-                            }}
-                            className="min-h-[42px] px-4 sm:px-5 rounded-xl font-bold text-sm sm:text-base text-white bg-[#7A1F18] hover:bg-red-700 border border-[#FF8A80] transition-colors shadow-md cursor-pointer active:scale-95"
+                            disabled={deletingId === invId}
+                            onClick={() => handleConfirmDelete(invId)}
+                            className="min-h-[42px] px-4 sm:px-5 rounded-xl font-bold text-sm sm:text-base text-white bg-[#7A1F18] hover:bg-red-700 border border-[#FF8A80] transition-colors shadow-md cursor-pointer active:scale-95 disabled:opacity-60"
                           >
-                            Yes, delete it
+                            {deletingId === invId ? 'Deleting...' : 'Yes, delete it'}
                           </button>
                           <button
                             type="button"
+                            disabled={deletingId === invId}
                             onClick={() => setConfirmDeleteId('')}
-                            className="min-h-[42px] px-4 sm:px-5 rounded-xl font-semibold text-sm sm:text-base text-[#F2EFE9] bg-[#20262E] hover:bg-slate-700 border border-[#7A7568] transition-colors cursor-pointer active:scale-95"
+                            className="min-h-[42px] px-4 sm:px-5 rounded-xl font-semibold text-sm sm:text-base text-[#F2EFE9] bg-[#20262E] hover:bg-slate-700 border border-[#7A7568] transition-colors cursor-pointer active:scale-95 disabled:opacity-60"
                           >
                             No, keep it
                           </button>

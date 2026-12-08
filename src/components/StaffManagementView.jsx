@@ -597,11 +597,12 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
               </button>
               <button
                 type="button"
+                disabled={actionLoading}
                 onClick={() => {
                   setFormOpen(false);
                   setFormError('');
                 }}
-                className="min-h-[54px] sm:min-h-[56px] px-6 rounded-xl bg-[#20262E] hover:bg-[#2b333e] text-[#F2EFE9] font-semibold border border-[#7A7568]/70 text-[18px] transition-colors"
+                className="min-h-[54px] sm:min-h-[56px] px-6 rounded-xl bg-[#20262E] hover:bg-[#2b333e] text-[#F2EFE9] font-semibold border border-[#7A7568]/70 text-[18px] transition-colors disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -832,8 +833,9 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                         </button>
                         <button
                           type="button"
+                          disabled={actionLoading}
                           onClick={() => setRoleEditId('')}
-                          className="min-h-[50px] sm:min-h-[52px] px-5 rounded-xl bg-[#20262E] hover:bg-[#2b333e] text-[#F2EFE9] font-semibold border border-[#7A7568]/70 text-[17px] transition-colors"
+                          className="min-h-[50px] sm:min-h-[52px] px-5 rounded-xl bg-[#20262E] hover:bg-[#2b333e] text-[#F2EFE9] font-semibold border border-[#7A7568]/70 text-[17px] transition-colors disabled:opacity-60"
                         >
                           Cancel
                         </button>
