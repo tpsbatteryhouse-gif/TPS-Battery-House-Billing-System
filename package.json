@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
+    "test:rules": "bash scripts/run-rules-tests.sh"
   },
   "dependencies": {
     "firebase": "^13.2.0",
