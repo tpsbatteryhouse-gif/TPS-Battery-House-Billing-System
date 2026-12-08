@@ -312,18 +312,27 @@ export function normalizeInvoiceItem(item) {
   }
 
   // Ensure item has clean name, rate, qty, unit, gstRate, isTaxInclusive, and discount
+  const toFiniteNonNegative = (val, fallback = 0) => {
+    if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.max(0, n) : fallback;
+  };
+
   const name = item.name !== undefined ? item.name : (item.description || '');
   const rawRate = item.rate !== undefined ? item.rate : (item.unitPrice !== undefined ? item.unitPrice : item.price);
-  const rate = (rawRate !== undefined && rawRate !== null && rawRate !== '') ? Math.max(0, Number(rawRate) || 0) : 0;
+  const rate = toFiniteNonNegative(rawRate, 0);
   const rawQty = item.qty !== undefined ? item.qty : item.quantity;
-  const qty = (rawQty !== undefined && rawQty !== null && rawQty !== '') ? Math.max(0, Number(rawQty) || 0) : 1;
+  const qty = toFiniteNonNegative(rawQty, 1);
   const isTaxInclusive = item.isTaxInclusive !== undefined ? Boolean(item.isTaxInclusive) : false;
 
-  let gstRate = CATEGORY_CONFIG[category]?.defaultGstRate ?? 28;
-  if (item.gstRate !== undefined && item.gstRate !== null && item.gstRate !== '') {
-    gstRate = Number(item.gstRate);
-  } else if (item.gst !== undefined && item.gst !== null && item.gst !== '') {
-    gstRate = Number(item.gst);
+  const defaultGst = CATEGORY_CONFIG[category]?.defaultGstRate ?? 28;
+  let gstRate = defaultGst;
+  if (item.gstRate !== undefined && item.gstRate !== null && String(item.gstRate).trim() !== '') {
+    const parsedGst = Number(item.gstRate);
+    gstRate = Number.isFinite(parsedGst) ? Math.max(0, parsedGst) : defaultGst;
+  } else if (item.gst !== undefined && item.gst !== null && String(item.gst).trim() !== '') {
+    const parsedGst = Number(item.gst);
+    gstRate = Number.isFinite(parsedGst) ? Math.max(0, parsedGst) : defaultGst;
   }
 
   const hsn = (item.hsn !== undefined && item.hsn !== null && String(item.hsn).trim() !== '')
@@ -334,7 +343,7 @@ export function normalizeInvoiceItem(item) {
     ? String(item.unit)
     : (CATEGORY_CONFIG[category]?.defaultUnit || 'Nos');
 
-  const discount = Math.max(0, Number(item.discount ?? item.discountAmount ?? item.disAmt) || 0);
+  const discount = toFiniteNonNegative(item.discount ?? item.discountAmount ?? item.disAmt, 0);
   const id = item.id || ('item-' + Math.random().toString(36).slice(2, 10));
 
   return {

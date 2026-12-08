@@ -333,4 +333,101 @@ describe('GST & Money Calculations Unit Tests', () => {
       assert.equal(consistency.authoritativeNetPayable, 22400);
     });
   });
+
+  describe('Red-Team Edge Cases (Mixed Inclusive/Exclusive, Rounding Remainder, NaN/Infinity/Strings)', () => {
+    it('handles mixed isTaxInclusive: true and false items with additionalDiscount and preserves sum(taxableValue) === totalTaxableValue', () => {
+      const invoice = {
+        customer: { name: 'Mixed Buyer', stateCode: '32' },
+        items: [
+          { name: 'Inclusive Battery', hsn: '8507', qty: 2, rate: 1280, gstRate: 28, isTaxInclusive: true }, // taxable = 2000
+          { name: 'Exclusive Inverter', hsn: '8504', qty: 1, rate: 1000, gstRate: 18, isTaxInclusive: false }, // taxable = 1000
+          { name: 'Inclusive Service', hsn: '9987', qty: 1, rate: 118, gstRate: 18, isTaxInclusive: true }, // taxable = 100
+        ],
+        additionalDiscount: 310, // 10% of 3100 pre-discount taxable
+      };
+
+      const totals = calculateInvoiceTotals(invoice, '32');
+      const itemTaxableSum = roundToTwoDecimals(
+        totals.computedItems.reduce((sum, item) => sum + item.taxableValue, 0)
+      );
+      assert.equal(itemTaxableSum, totals.totalTaxableValue);
+      assert.equal(totals.totalTaxableValue, 2790);
+      assert.equal(verifyInvoiceFinancialConsistency(invoice, '32').isValid, true);
+    });
+
+    it('absorbs proportional additionalDiscount rounding remainder when last taxable item is smaller than remainingDiscount', () => {
+      const invoice = {
+        customer: { name: 'Remainder Buyer', stateCode: '32' },
+        items: [
+          { name: 'A', qty: 1, rate: 10, gstRate: 0, isTaxInclusive: false },
+          { name: 'B', qty: 1, rate: 10, gstRate: 0, isTaxInclusive: false },
+          { name: 'C', qty: 1, rate: 10, gstRate: 0, isTaxInclusive: false },
+          { name: 'D', qty: 1, rate: 10, gstRate: 0, isTaxInclusive: false },
+          { name: 'Tiny', qty: 1, rate: 0.01, gstRate: 0, isTaxInclusive: false },
+        ],
+        additionalDiscount: 2.02,
+      };
+
+      const totals = calculateInvoiceTotals(invoice, '32');
+      const itemTaxableSum = roundToTwoDecimals(
+        totals.computedItems.reduce((sum, item) => sum + item.taxableValue, 0)
+      );
+      assert.equal(itemTaxableSum, totals.totalTaxableValue);
+      assert.equal(totals.totalTaxableValue, roundToTwoDecimals(40.01 - 2.02));
+      assert.equal(totals.totalTaxableValue, 37.99);
+    });
+
+    it('sanitizes NaN, Infinity, and malformed string inputs in normalizeInvoiceItem and calculateInvoiceTotals', () => {
+      const normalized = normalizeInvoiceItem({
+        name: 'Corrupt Item',
+        rate: Infinity,
+        qty: 'not-a-number',
+        discount: Infinity,
+        gstRate: 'invalid',
+      });
+      assert.equal(normalized.rate, 0);
+      assert.equal(normalized.qty, 1);
+      assert.equal(normalized.discount, 0);
+      assert.equal(Number.isFinite(normalized.gstRate), true);
+
+      const totals = calculateInvoiceTotals({
+        customer: { name: 'Buyer', stateCode: '32' },
+        items: [{ name: 'Valid', qty: '2', rate: '100.40', gstRate: '0', isTaxInclusive: false }],
+        additionalDiscount: 'bad',
+        scrapExchange: { enabled: true, amount: Infinity },
+        roundOffManual: '   ',
+      }, '32');
+
+      assert.equal(totals.extraDiscount, 0);
+      assert.equal(totals.scrapDiscount, 0);
+      // Whitespace roundOffManual should fall back to auto integer round-off (200.80 -> 201, +0.20)
+      assert.equal(totals.roundOff, 0.2);
+      assert.equal(totals.netPayable, 201);
+    });
+
+    it('rejects NaN, Infinity, empty qty string, and non-numeric strings in validateInvoiceFinancials and validateInvoiceBeforePrint', () => {
+      const badPayloads = [
+        { items: [{ name: 'A', qty: '', rate: 100, gstRate: 18 }] },
+        { items: [{ name: 'A', qty: NaN, rate: 100, gstRate: 18 }] },
+        { items: [{ name: 'A', qty: 1, rate: Infinity, gstRate: 18 }] },
+        { items: [{ name: 'A', qty: 1, rate: 100, discount: 'abc', gstRate: 18 }] },
+        { items: [{ name: 'A', qty: 1, rate: 100, gstRate: 18 }], additionalDiscount: Infinity },
+        { items: [{ name: 'A', qty: 1, rate: 100, gstRate: 18 }], scrapExchange: { enabled: true, amount: NaN } },
+        { items: [{ name: 'A', qty: 1, rate: 100, gstRate: 18 }], roundOffManual: 'abc' },
+      ];
+
+      for (const payload of badPayloads) {
+        assert.throws(() => validateInvoiceFinancials(payload));
+        assert.equal(verifyInvoiceFinancialConsistency(payload).isValid, false);
+      }
+
+      const printBad = validateInvoiceBeforePrint({
+        items: [{ name: 'A', qty: 'NaN', rate: Infinity, gstRate: '18', discount: 'xyz' }],
+        additionalDiscount: Infinity,
+        scrapExchange: { enabled: true, amount: 'bad' },
+      });
+      assert.equal(printBad.isValid, false);
+      assert.ok(printBad.errors.length >= 4);
+    });
+  });
 });

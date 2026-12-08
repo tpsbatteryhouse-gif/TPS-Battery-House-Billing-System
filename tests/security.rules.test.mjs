@@ -174,6 +174,45 @@ async function seedDatabase(testEnv) {
       timestamp: '2026-12-08T00:00:00.000Z',
       businessId: BUSINESS_ID,
     });
+
+    await setDoc(bizDoc(db, 'settings', 'business_profile'), {
+      businessName: 'TPS Batterys House',
+      stateCode: '32',
+      createdBy: USERS.admin.uid,
+    });
+
+    await setDoc(bizDoc(db, 'settings', 'financial_details'), {
+      bankName: 'State Bank of India',
+      ifsc: 'SBIN0001234',
+      accountNumber: '12345678901',
+      createdBy: USERS.admin.uid,
+    });
+
+    await setDoc(bizDoc(db, 'settings', 'admin_config'), {
+      primaryAdminUid: USERS.admin.uid,
+    });
+
+    await setDoc(bizDoc(db, 'settings', 'admin_guard'), {
+      id: 'admin_guard',
+      activeAdminCount: 1,
+      lastSequence: 1,
+    });
+
+    await setDoc(bizDoc(db, 'invoice_numbers', 'TPS_26-27_0001'), {
+      invoiceId: 'inv-seed-paid',
+      invoiceNumber: 'TPS/26-27/0001',
+      financialYear: '2026-27',
+      createdAt: '2026-12-08T00:00:00.000Z',
+      createdBy: USERS.userB.uid,
+    });
+
+    await setDoc(bizDoc(db, 'pending_registrations', USERS.userA.uid), {
+      uid: USERS.userA.uid,
+      email: USERS.userA.email,
+      displayName: 'User A',
+      status: 'pending',
+      requestedAt: '2026-12-08T00:00:00.000Z',
+    });
   });
 }
 
@@ -477,6 +516,129 @@ describe('Firestore RBAC Security Rules (Emulator)', () => {
       for (const err of [settingsErr, membersErr, auditErr, custErr, prodErr]) {
         assert.equal(err.code, 'permission-denied');
       }
+    });
+
+    it('h) Staff (cashier & manager) cannot tamper with pending_registrations to self-approve or change assignedRole', async () => {
+      for (const actor of [USERS.userA, USERS.manager]) {
+        const db = dbFor(actor);
+        const selfApproveErr = await assertFails(
+          updateDoc(bizDoc(db, 'pending_registrations', USERS.userA.uid), {
+            status: 'approved',
+            assignedRole: 'admin',
+          }),
+        );
+        const createApprovedErr = await assertFails(
+          setDoc(bizDoc(db, 'pending_registrations', actor.uid), {
+            uid: actor.uid,
+            email: actor.email,
+            displayName: 'Self Approved',
+            status: 'approved',
+            assignedRole: 'admin',
+            requestedAt: '2026-12-08T10:00:00.000Z',
+          }),
+        );
+        const deletePendingErr = await assertFails(
+          deleteDoc(bizDoc(db, 'pending_registrations', USERS.userA.uid)),
+        );
+        for (const err of [selfApproveErr, createApprovedErr, deletePendingErr]) {
+          assert.equal(err.code, 'permission-denied');
+        }
+      }
+    });
+
+    it('i) Staff cannot tamper with counters (decrement/skip) or overwrite/delete invoice_numbers', async () => {
+      for (const actor of [USERS.userA, USERS.manager]) {
+        const db = dbFor(actor);
+        const decrementErr = await assertFails(
+          updateDoc(bizDoc(db, 'counters', 'invoices_2026-27'), {
+            lastSeq: 1,
+            updatedBy: actor.uid,
+          }),
+        );
+        const skipSeqErr = await assertFails(
+          updateDoc(bizDoc(db, 'counters', 'invoices_2026-27'), {
+            lastSeq: 99,
+            updatedBy: actor.uid,
+          }),
+        );
+        const overwriteReservationErr = await assertFails(
+          setDoc(bizDoc(db, 'invoice_numbers', 'TPS_26-27_0001'), {
+            invoiceId: 'inv-hijack',
+            invoiceNumber: 'TPS/26-27/0001',
+            financialYear: '2026-27',
+            createdAt: '2026-12-08T10:00:00.000Z',
+            createdBy: actor.uid,
+          }),
+        );
+        const deleteReservationErr = await assertFails(
+          deleteDoc(bizDoc(db, 'invoice_numbers', 'TPS_26-27_0001')),
+        );
+        for (const err of [decrementErr, skipSeqErr, overwriteReservationErr, deleteReservationErr]) {
+          assert.equal(err.code, 'permission-denied');
+        }
+      }
+    });
+
+    it('j) Staff cannot update/delete protected settings or read financial_details/admin_config; Admin can read business_profile & financial_details', async () => {
+      for (const actor of [USERS.userA, USERS.manager]) {
+        const db = dbFor(actor);
+        const readFinErr = await assertFails(getDoc(bizDoc(db, 'settings', 'financial_details')));
+        const readAdminCfgErr = await assertFails(getDoc(bizDoc(db, 'settings', 'admin_config')));
+        const updateProfileErr = await assertFails(
+          updateDoc(bizDoc(db, 'settings', 'business_profile'), { businessName: 'Hijacked' }),
+        );
+        const updateFinErr = await assertFails(
+          updateDoc(bizDoc(db, 'settings', 'financial_details'), { accountNumber: '999999' }),
+        );
+        const updateAdminCfgErr = await assertFails(
+          updateDoc(bizDoc(db, 'settings', 'admin_config'), { primaryAdminUid: actor.uid }),
+        );
+        const updateGuardErr = await assertFails(
+          updateDoc(bizDoc(db, 'settings', 'admin_guard'), { activeAdminCount: 0 }),
+        );
+        const deleteProfileErr = await assertFails(deleteDoc(bizDoc(db, 'settings', 'business_profile')));
+        for (const err of [
+          readFinErr,
+          readAdminCfgErr,
+          updateProfileErr,
+          updateFinErr,
+          updateAdminCfgErr,
+          updateGuardErr,
+          deleteProfileErr,
+        ]) {
+          assert.equal(err.code, 'permission-denied');
+        }
+      }
+
+      const adminDb = dbFor(USERS.admin);
+      const profileSnap = await assertSucceeds(getDoc(bizDoc(adminDb, 'settings', 'business_profile')));
+      const finSnap = await assertSucceeds(getDoc(bizDoc(adminDb, 'settings', 'financial_details')));
+      assert.equal(profileSnap.exists(), true);
+      assert.equal(finSnap.exists(), true);
+
+      // Even Admin cannot mutate admin_config directly
+      const adminCfgWriteErr = await assertFails(
+        updateDoc(bizDoc(adminDb, 'settings', 'admin_config'), { primaryAdminUid: 'other' }),
+      );
+      assert.equal(adminCfgWriteErr.code, 'permission-denied');
+    });
+
+    it('k) Staff cannot mutate createdBy on update or promote Draft to Paid without counter + invoice_numbers reservation', async () => {
+      const cashierDb = dbFor(USERS.userA);
+      const mutateCreatedByErr = await assertFails(
+        updateDoc(bizDoc(cashierDb, 'invoices', 'inv-seed-draft'), {
+          createdBy: USERS.userB.uid,
+        }),
+      );
+      const promoteWithoutReservationErr = await assertFails(
+        updateDoc(bizDoc(cashierDb, 'invoices', 'inv-seed-draft'), {
+          paymentStatus: 'Paid',
+          invoiceNumber: 'TPS/26-27/0099',
+          financialYear: '2026-27',
+        }),
+      );
+      assert.equal(mutateCreatedByErr.code, 'permission-denied');
+      assert.equal(promoteWithoutReservationErr.code, 'permission-denied');
     });
   });
 });

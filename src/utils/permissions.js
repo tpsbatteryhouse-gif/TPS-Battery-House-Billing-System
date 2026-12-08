@@ -170,6 +170,12 @@ export function canUserEditIssuedInvoice(member, existingInvoice) {
   }
 
   if (role === ROLES.MANAGER) {
+    if (member.uid && existingInvoice?.createdBy && existingInvoice.createdBy !== member.uid) {
+      return {
+        allowed: false,
+        reason: 'Access Denied: Store managers can only modify invoices they created.',
+      };
+    }
     const existingStatus = existingInvoice?.paymentStatus;
     if (existingStatus === 'Paid' || existingStatus === 'Cancelled') {
       return {

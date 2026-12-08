@@ -7,6 +7,7 @@ import {
   VALID_PAYMENT_MODES,
 } from '../src/utils/draftState.js';
 import {
+  canDeleteInvoice,
   canUserEditIssuedInvoice,
   ROLES,
   ACCOUNT_STATUS,
@@ -106,6 +107,34 @@ describe('State-Machine Unit Tests', () => {
         CANONICAL_PAYMENT_MODES.map((m) => m.label),
         ['Cash', 'UPI', 'Card', 'Bank Transfer']
       );
+    });
+  });
+
+  describe('canDeleteInvoice & Manager Ownership Checks (Red-Team)', () => {
+    it('allows admin to delete only Draft invoices and denies Paid/Pending/Cancelled/Overdue', () => {
+      assert.equal(canDeleteInvoice(ROLES.ADMIN, { paymentStatus: 'Draft' }), true);
+      for (const status of ['Paid', 'Pending', 'Cancelled', 'Overdue']) {
+        assert.equal(canDeleteInvoice(ROLES.ADMIN, { paymentStatus: status }), false);
+      }
+      for (const role of [ROLES.MANAGER, ROLES.CASHIER, null, undefined, 'visitor']) {
+        assert.equal(canDeleteInvoice(role, { paymentStatus: 'Draft' }), false);
+        assert.equal(canDeleteInvoice(role), false);
+      }
+    });
+
+    it('denies manager from editing another user issued invoice when uid and createdBy are present', () => {
+      const managerA = { uid: 'mgr-a', role: ROLES.MANAGER, status: ACCOUNT_STATUS.ACTIVE };
+      const ownPending = { paymentStatus: 'Pending', createdBy: 'mgr-a' };
+      const otherPending = { paymentStatus: 'Pending', createdBy: 'mgr-b' };
+
+      assert.equal(canUserEditIssuedInvoice(managerA, ownPending).allowed, true);
+      assert.equal(canUserEditIssuedInvoice(managerA, otherPending).allowed, false);
+    });
+
+    it('handles empty-string or missing ids in getInvoiceLifecycle safely', () => {
+      const persisted = [{ id: '', invoiceNumber: 'BAD', paymentStatus: 'Paid' }];
+      assert.equal(getInvoiceLifecycle({ id: '', paymentStatus: 'Draft' }, persisted), 'new');
+      assert.equal(getInvoiceLifecycle({ id: undefined, paymentStatus: 'Draft' }, persisted), 'new');
     });
   });
 });

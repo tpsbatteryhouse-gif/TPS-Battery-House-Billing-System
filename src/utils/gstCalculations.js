@@ -114,13 +114,13 @@ export function validateInvoiceFinancials(invoice) {
       required: false,
     });
 
-    // Quantity validation (must be positive > 0)
+    // Quantity validation (must be positive > 0; reject explicit empty string)
     const rawQty = item.qty !== undefined ? item.qty : item.quantity;
-    const qty = validateFinancialInput(rawQty ?? 1, `${itemPrefix} quantity`, {
+    const qty = validateFinancialInput(rawQty === undefined || rawQty === null ? 1 : rawQty, `${itemPrefix} quantity`, {
       min: FINANCIAL_BOUNDS.MIN_QUANTITY,
       max: FINANCIAL_BOUNDS.MAX_QUANTITY,
       allowZero: false,
-      required: false,
+      required: true,
     });
 
     // GST Rate validation
@@ -265,7 +265,7 @@ export function validateInvoiceBeforePrint(invoice) {
     }
 
     // Rule 7 — GST Validation
-    if (item?.gstRate !== undefined && item?.gstRate !== null && item?.gstRate !== '') {
+    if (item?.gstRate !== undefined && item?.gstRate !== null && String(item.gstRate).trim() !== '') {
       const gstNum = Number(item.gstRate);
       if (Number.isNaN(gstNum) || !FINANCIAL_BOUNDS.ALLOWED_GST_RATES.includes(gstNum)) {
         currentItemErrors.push(
@@ -422,7 +422,8 @@ export function calculateInvoiceTotals(invoice, businessStateCode = '32') {
   );
 
   // Pre-tax Additional Special Discount (clamped >= 0 and capped at pre-discount taxable total)
-  const rawExtraDiscount = Math.max(0, Number(invoice.additionalDiscount) || 0);
+  const parsedExtraDiscount = Number(invoice.additionalDiscount);
+  const rawExtraDiscount = Number.isFinite(parsedExtraDiscount) ? Math.max(0, parsedExtraDiscount) : 0;
   const extraDiscount = roundToTwoDecimals(Math.min(rawExtraDiscount, preDiscountTaxableTotal));
 
   // Distribute pre-tax additionalDiscount proportionally across line items' taxableValue
@@ -434,8 +435,8 @@ export function calculateInvoiceTotals(invoice, businessStateCode = '32') {
     });
 
     let remainingDiscount = extraDiscount;
-    computedItems = preDiscountItems.map((item, idx) => {
-      if (item.taxableValue <= 0) return item;
+    const postTaxables = preDiscountItems.map((item, idx) => {
+      if (item.taxableValue <= 0) return item.taxableValue;
 
       let itemExtraDiscount;
       if (idx === lastTaxableIndex) {
@@ -445,10 +446,23 @@ export function calculateInvoiceTotals(invoice, businessStateCode = '32') {
         itemExtraDiscount = roundToTwoDecimals(Math.min(itemExtraDiscount, item.taxableValue, remainingDiscount));
       }
       remainingDiscount = roundToTwoDecimals(remainingDiscount - itemExtraDiscount);
+      return roundToTwoDecimals(Math.max(0, item.taxableValue - itemExtraDiscount));
+    });
 
-      const postDiscountTaxable = roundToTwoDecimals(Math.max(0, item.taxableValue - itemExtraDiscount));
-      const taxBreakdown = computeTaxesForTaxableValue(postDiscountTaxable, item.gstRate, isInterstate);
+    // If the last taxable item was smaller than remainingDiscount, absorb leftover across earlier items
+    if (remainingDiscount > 0) {
+      for (let i = 0; i < postTaxables.length && remainingDiscount > 0; i++) {
+        if (postTaxables[i] > 0) {
+          const extraAbsorb = roundToTwoDecimals(Math.min(postTaxables[i], remainingDiscount));
+          postTaxables[i] = roundToTwoDecimals(postTaxables[i] - extraAbsorb);
+          remainingDiscount = roundToTwoDecimals(remainingDiscount - extraAbsorb);
+        }
+      }
+    }
 
+    computedItems = preDiscountItems.map((item, idx) => {
+      if (item.taxableValue <= 0) return item;
+      const taxBreakdown = computeTaxesForTaxableValue(postTaxables[idx], item.gstRate, isInterstate);
       return {
         ...item,
         ...taxBreakdown,
@@ -514,10 +528,10 @@ export function calculateInvoiceTotals(invoice, businessStateCode = '32') {
   const roundedTotalGross = roundToTwoDecimals(totalGross);
 
   // Scrap / Old Battery Buyback deduction (applied AFTER tax)
-  const scrapDiscount =
-    invoice.scrapExchange && invoice.scrapExchange.enabled
-      ? roundToTwoDecimals(Math.max(0, Number(invoice.scrapExchange.amount) || 0))
-      : 0;
+  const parsedScrap = invoice.scrapExchange && invoice.scrapExchange.enabled
+    ? Number(invoice.scrapExchange.amount)
+    : 0;
+  const scrapDiscount = Number.isFinite(parsedScrap) ? roundToTwoDecimals(Math.max(0, parsedScrap)) : 0;
 
   // Amount after post-tax deductions (rounded before integer round-off to avoid float drift like 0.70 - 0.20 = 0.49999999999999994)
   const subtotalAfterDeductions = roundToTwoDecimals(Math.max(0, roundedTotalGross - scrapDiscount));
@@ -526,8 +540,14 @@ export function calculateInvoiceTotals(invoice, businessStateCode = '32') {
   let roundOff = 0;
   let netPayable = 0;
 
-  if (invoice.roundOffManual !== null && invoice.roundOffManual !== undefined && invoice.roundOffManual !== '') {
-    const manual = Number(invoice.roundOffManual) || 0;
+  const hasManualRoundOff =
+    invoice.roundOffManual !== null &&
+    invoice.roundOffManual !== undefined &&
+    String(invoice.roundOffManual).trim() !== '' &&
+    Number.isFinite(Number(invoice.roundOffManual));
+
+  if (hasManualRoundOff) {
+    const manual = Number(invoice.roundOffManual);
     if (subtotalAfterDeductions + manual < 0) {
       roundOff = roundToTwoDecimals(-subtotalAfterDeductions);
       netPayable = 0;
