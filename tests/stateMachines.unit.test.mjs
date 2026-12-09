@@ -32,6 +32,17 @@ describe('State-Machine Unit Tests', () => {
       assert.equal(getInvoiceLifecycle(brandNewWithPeek, persistedInvoices), 'new');
     });
 
+    it('does not treat a brand-new Paid invoice with a peeked sequential number as issued (allows saving as Draft)', () => {
+      const brandNewPaidWithPeek = {
+        id: 'inv-1000001',
+        invoiceNumber: 'TPS/2026-27/010',
+        paymentStatus: 'Paid',
+      };
+      const lifecycle = getInvoiceLifecycle(brandNewPaidWithPeek, persistedInvoices);
+      assert.equal(lifecycle, 'new');
+      assert.equal(lifecycle === 'issued_pending' || lifecycle === 'issued_final', false);
+    });
+
     it('returns "new" when invoice is null or has no matching persisted id', () => {
       assert.equal(getInvoiceLifecycle(null, persistedInvoices), 'new');
       assert.equal(getInvoiceLifecycle({ invoiceNumber: 'TPS/2026-27/001' }, persistedInvoices), 'new');

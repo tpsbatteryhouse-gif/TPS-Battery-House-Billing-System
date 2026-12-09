@@ -25,7 +25,7 @@ import { calculateInvoiceTotals, validateInvoiceBeforePrint } from './utils/gstC
 import { formatINR } from './utils/numberToWords';
 import {
   hasMeaningfulInvoiceData,
-  isIssuedInvoice,
+  getInvoiceLifecycle,
   createDraftSnapshot,
   isDraftModified,
 } from './utils/draftState';
@@ -323,10 +323,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
   // Dedicated Draft & Issued Invoice Persistence Handler (Save for later)
   const handleSaveDraftInEditor = useCallback(async () => {
     // Check if this invoice is an existing ALREADY-ISSUED invoice
-    const existingIssuedDoc = invoices.find(
-      (i) => (i.id && i.id === invoice.id) || (i.invoiceNumber && i.invoiceNumber === invoice.invoiceNumber)
-    );
-    const isIssued = isIssuedInvoice(invoice) || (existingIssuedDoc && existingIssuedDoc.paymentStatus !== 'Draft' && !existingIssuedDoc.invoiceNumber?.startsWith('DRAFT'));
+    const lifecycle = getInvoiceLifecycle(invoice, invoices);
+    const isIssued = lifecycle === 'issued_pending' || lifecycle === 'issued_final';
 
     // Case B: Existing issued invoice
     // Save for Later must not attempt to convert the issued invoice into a draft.
@@ -336,7 +334,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     // Do not create another invoice.
     // Do not silently change the invoice lifecycle from Issued to Draft.
     if (isIssued) {
-      const originalDoc = existingIssuedDoc || invoice;
+      const originalDoc = invoices.find((i) => i && i.id && i.id === invoice.id) || invoice;
       const permCheck = canUserEditIssuedInvoice(member, originalDoc);
       if (!permCheck.allowed) {
         showToast(permCheck.reason, 'error');
