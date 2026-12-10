@@ -28,7 +28,14 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
   // Derived directly from calculateInvoiceTotals to guarantee 100% agreement between
   // line items, statutory HSN breakdown, deductions, round-off, amount in words, and printed bill amount.
   const payableAmount = totals.netPayable;
-  const upiUri = buildUpiUri(business?.upiId, business?.businessName, payableAmount, invoice?.invoiceNumber);
+  const effectiveUpiId = business?.upi?.upiId || business?.upiId || '';
+  const showUpiQr =
+    (business?.upi?.enabled ?? true) &&
+    (business?.upi?.showQrOnInvoice ?? true) &&
+    Boolean(effectiveUpiId);
+  const upiUri = showUpiQr
+    ? buildUpiUri(effectiveUpiId, business?.upi?.merchantName || business?.businessName, payableAmount, invoice?.invoiceNumber)
+    : '';
   const consistency = verifyInvoiceFinancialConsistency(invoice, business?.stateCode || '32');
 
   // Derive business PAN from GSTIN (chars 3 to 12)
@@ -53,9 +60,7 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
   const isCredit = invoice.paymentStatus === 'Pending' || invoice.paymentMode === 'Credit' || invoice.paymentMode === 'On Credit';
   const taxInvoiceTitle = isCredit
     ? `TAX INVOICE - CREDIT (${currentTxType})`
-    : currentTxType === TRANSACTION_TYPES.B2C
-      ? 'RETAIL TAX INVOICE (B2C)'
-      : `TAX INVOICE (${currentTxType})`;
+    : `TAX INVOICE (${currentTxType})`;
 
   // Format timestamp for operator footer
   const generatedDateStr = formatDate(invoice.invoiceDate || '2026-11-02');
@@ -557,7 +562,7 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
 
           {/* Payment QR Code (Middle Box - Matching Reference Photo) */}
           <div className="col-span-12 sm:col-span-3 p-2 flex flex-col items-center justify-center text-center bg-slate-50/50">
-            {business?.upiId ? (
+            {showUpiQr ? (
               <div className="flex flex-col items-center">
                 <div className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wide mb-1">
                   Scan to Pay (UPI)
@@ -566,7 +571,7 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
                   <UpiQrCode upiUri={upiUri} size={92} className="border-none p-0 shadow-none" />
                 </div>
                 <div className="text-[7.5px] font-mono text-slate-600 mt-1">
-                  {business.upiId}
+                  {effectiveUpiId}
                 </div>
               </div>
             ) : (

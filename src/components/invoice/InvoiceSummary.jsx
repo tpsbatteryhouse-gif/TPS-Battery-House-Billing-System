@@ -22,6 +22,8 @@ export default function InvoiceSummary({
   isPrinting = false,
   isPdfGenerating = false,
   isSaving = false,
+  isSaveDisabled = false,
+  saveDisabledReason = '',
 }) {
   const isB2B = invoice?.transactionType === 'B2B';
   const typeLabel = isB2B ? 'Business customer (B2B)' : 'Regular customer (B2C)';
@@ -29,14 +31,32 @@ export default function InvoiceSummary({
 
   const itemsCount = invoice?.items?.length || 0;
   const countText = `${itemsCount} ${itemsCount === 1 ? 'item' : 'items'}`;
-  const payStatus = invoice?.paymentStatus === 'Paid' ? 'Paid' : 'Pay later';
+  const status = invoice?.paymentStatus;
+  const payStatus =
+    status === 'Paid'
+      ? 'Paid'
+      : status === 'Draft'
+        ? 'Draft'
+        : status === 'Cancelled'
+          ? 'Cancelled'
+          : status === 'Overdue'
+            ? 'Overdue'
+            : 'Pay later';
   const payMode = invoice?.paymentMode || 'Cash';
   const payLine = `${payStatus} · ${payMode}`;
 
   // Average or predominant GST rate label
+  const items = Array.isArray(invoice?.items) ? invoice.items : [];
+  const allInclusive = items.length > 0 && items.every((it) => Boolean(it.isTaxInclusive));
+  const someInclusive = items.some((it) => Boolean(it.isTaxInclusive));
+  const gstSuffix = allInclusive
+    ? 'included'
+    : someInclusive
+      ? 'mixed incl./excl.'
+      : 'added';
   const gstLabel = isInterstate
-    ? 'IGST (already included)'
-    : 'GST (CGST + SGST included)';
+    ? `IGST (${gstSuffix})`
+    : `GST (CGST + SGST ${gstSuffix})`;
 
   const handleSaveAndPrint = async () => {
     if (isSaving || isPrinting) return;
@@ -120,7 +140,7 @@ export default function InvoiceSummary({
         {/* GST Breakdown */}
         {isInterstate ? (
           <div className="flex justify-between items-baseline gap-3 text-[#A8A294]">
-            <span>IGST</span>
+            <span>{gstLabel}</span>
             <span className="font-mono whitespace-nowrap">
               ₹{formatNumber(totals.totalIgst)}
             </span>
@@ -168,7 +188,8 @@ export default function InvoiceSummary({
         <button
           type="button"
           onClick={handleSaveAndPrint}
-          disabled={isPrinting || isSaving}
+          disabled={isPrinting || isSaving || isSaveDisabled}
+          title={isSaveDisabled ? saveDisabledReason : undefined}
           className="w-full h-14 sm:h-[60px] rounded-xl bg-[#F2A516] hover:bg-[#ffb52e] text-[#1F1A14] text-lg sm:text-xl font-extrabold flex items-center justify-center gap-2.5 transition-all shadow-lg hover:shadow-amber-500/20 disabled:opacity-50 cursor-pointer"
         >
           {isPrinting ? (
@@ -224,7 +245,8 @@ export default function InvoiceSummary({
             <button
               type="button"
               onClick={onSaveDraft}
-              disabled={isSaving}
+              disabled={isSaving || isSaveDisabled}
+              title={isSaveDisabled ? saveDisabledReason : undefined}
               className="text-xs sm:text-sm font-semibold text-[#A8A294] hover:text-[#F2EFE9] flex items-center gap-1.5 py-1 disabled:opacity-50"
             >
               <FileEdit className="w-4 h-4" />

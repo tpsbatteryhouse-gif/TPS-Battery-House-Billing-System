@@ -3,7 +3,7 @@
  *
  * Enforces role definitions and granular capability checks across:
  * - Admin: Full operational & financial authority, settings & member management
- * - Manager: Operational management, catalog & customer management, no deletion/settings
+ * - Manager: Operational management & issued invoice corrections, view-only catalog/customers, no deletion/settings
  * - Cashier: Daily invoice creation & billing, view-only catalog & customers, restricted edits
  */
 
@@ -29,7 +29,7 @@ export const ROLE_CONFIG = Object.freeze({
     id: ROLES.MANAGER,
     label: 'Store Manager',
     badgeColor: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-    description: 'Operational store manager with catalog and customer management authority.',
+    description: 'Operational store manager with billing and issued-invoice correction authority.',
   },
   [ROLES.CASHIER]: {
     id: ROLES.CASHIER,
@@ -64,9 +64,9 @@ export const ROLE_PERMISSIONS = Object.freeze({
     canViewInvoices: true,
     canEditInvoice: true,
     canDeleteInvoice: false,
-    canManageCatalog: true,
+    canManageCatalog: false,
     canViewCatalog: true,
-    canManageCustomers: true,
+    canManageCustomers: false,
     canViewCustomers: true,
     canManageStaff: false,
     canManageSettings: false,
@@ -118,8 +118,14 @@ export function hasPermission(role, permissionKey) {
   return Boolean(perms[permissionKey]);
 }
 
-export function canDeleteInvoice(role) {
-  return hasPermission(role, 'canDeleteInvoice');
+export function canDeleteInvoice(role, invoice = null) {
+  if (!hasPermission(role, 'canDeleteInvoice')) {
+    return false;
+  }
+  if (invoice) {
+    return invoice.paymentStatus === 'Draft';
+  }
+  return true;
 }
 
 export function canEditInvoice(role) {
@@ -140,5 +146,56 @@ export function canManageCatalog(role) {
 
 export function canCreateInvoice(role) {
   return hasPermission(role, 'canCreateInvoice');
+}
+
+/**
+ * Evaluates whether a user/member has permission to edit an already-issued invoice.
+ * Strictly enforces that:
+ * - Administrators have full correction rights on issued invoices.
+ * - Managers cannot edit invoices whose existing paymentStatus is 'Paid' or 'Cancelled'.
+ * - Cashiers are strictly denied from altering finalized issued invoices.
+ */
+export function canUserEditIssuedInvoice(member, existingInvoice) {
+  if (!member || member.status !== ACCOUNT_STATUS.ACTIVE) {
+    return {
+      allowed: false,
+      reason: 'Access Denied: Only active staff members can update invoices.',
+    };
+  }
+
+  const role = member.role;
+
+  if (role === ROLES.ADMIN) {
+    return { allowed: true };
+  }
+
+  if (role === ROLES.MANAGER) {
+    if (member.uid && existingInvoice?.createdBy && existingInvoice.createdBy !== member.uid) {
+      return {
+        allowed: false,
+        reason: 'Access Denied: Store managers can only modify invoices they created.',
+      };
+    }
+    const existingStatus = existingInvoice?.paymentStatus;
+    if (existingStatus === 'Paid' || existingStatus === 'Cancelled') {
+      return {
+        allowed: false,
+        reason: `Access Denied: Only store administrators can modify an invoice that was previously issued as ${existingStatus}.`,
+      };
+    }
+    return { allowed: true };
+  }
+
+  if (role === ROLES.CASHIER) {
+    return {
+      allowed: false,
+      reason: 'Access Denied: Billing cashiers cannot modify an already-issued invoice. Please ask an administrator.',
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: 'Access Denied: You do not have permission to modify this issued invoice.',
+  };
 }
 

@@ -61,7 +61,7 @@ export function sanitizeProductForFirestore(rawProduct, user = null, isUpdate = 
 
   const sellingPrice = Math.max(0, Number(rawProduct.sellingPrice || rawProduct.price) || 0);
   const gstRate = Math.min(100, Math.max(0, Number(rawProduct.gstRate) || 0));
-  const isTaxInclusive = rawProduct.isTaxInclusive !== undefined ? Boolean(rawProduct.isTaxInclusive) : true;
+  const isTaxInclusive = rawProduct.isTaxInclusive !== undefined ? Boolean(rawProduct.isTaxInclusive) : false;
   const costPrice = rawProduct.costPrice !== undefined ? Math.max(0, Number(rawProduct.costPrice) || 0) : 0;
 
   // Status & Active fields

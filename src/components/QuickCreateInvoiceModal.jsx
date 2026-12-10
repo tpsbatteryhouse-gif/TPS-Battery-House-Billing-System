@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Trash2,
@@ -25,6 +25,7 @@ import {
   normalizeInvoiceItem,
 } from '../utils/categories';
 import { ITEM_PRESETS } from '../utils/defaults';
+import { calculateInvoiceTotals } from '../utils/gstCalculations';
 
 function getInitialFormState(nextInvoiceNumber) {
   const now = new Date();
@@ -70,6 +71,27 @@ export default function QuickCreateInvoiceModal({
   const [validationError, setValidationError] = useState('');
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setFormData(getInitialFormState(nextInvoiceNumber));
+      setValidationError('');
+      setSuccessMessage('');
+      setIsSubmitting(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -108,7 +130,7 @@ export default function QuickCreateInvoiceModal({
           category: cat,
           description: preset.name,
           hsn: preset.hsn || catCfg.defaultHsn,
-          gstRate: preset.gstRate || catCfg.defaultGstRate,
+          gstRate: preset.gstRate !== undefined && preset.gstRate !== null && preset.gstRate !== '' ? Number(preset.gstRate) : catCfg.defaultGstRate,
           qty: 1,
           unit: preset.unit || catCfg.defaultUnit,
           unitPrice: preset.price || 0,
@@ -155,17 +177,40 @@ export default function QuickCreateInvoiceModal({
     });
   };
 
-  // Calculate totals
-  const subtotal = formData.items.reduce((sum, item) => {
-    const qty = Math.max(0, Number(item.qty) || 0);
-    const price = Math.max(0, Number(item.unitPrice) || 0);
-    return sum + qty * price;
-  }, 0);
+  // Calculate totals using authoritative GST engine with integer rupee round-off
+  const normalizedItemsForTotals = formData.items.map((it, idx) =>
+    normalizeInvoiceItem({
+      id: it.id || `item-${idx + 1}`,
+      name: it.description,
+      category: it.category || PRODUCT_CATEGORIES.BATTERY,
+      specs: {},
+      hsn: it.hsn || (CATEGORY_CONFIG[it.category]?.defaultHsn || '8507'),
+      serialNo: '',
+      warranty: it.warranty || '36 Months',
+      qty: it.qty !== undefined && it.qty !== null && it.qty !== '' ? Math.max(0, Number(it.qty) || 0) : 1,
+      unit: it.unit || 'Nos',
+      rate: Math.max(0, Number(it.unitPrice) || 0),
+      isTaxInclusive: false,
+      gstRate: it.gstRate !== undefined && it.gstRate !== null && it.gstRate !== '' ? Number(it.gstRate) : (CATEGORY_CONFIG[it.category]?.defaultGstRate ?? 28),
+    })
+  );
 
-  const finalTotal = subtotal;
+  const quickTotals = calculateInvoiceTotals(
+    {
+      customer: { stateCode: '32' },
+      items: normalizedItemsForTotals,
+      scrapExchange: { enabled: false, amount: 0 },
+      additionalDiscount: 0,
+      roundOffManual: null,
+    },
+    '32'
+  );
+
+  const finalTotal = quickTotals.netPayable;
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setValidationError('');
 
     // Validations
@@ -221,22 +266,7 @@ export default function QuickCreateInvoiceModal({
         pincode: '679552',
         gstin: (formData.customerGstin || '').trim().toUpperCase(),
       },
-      items: formData.items.map((it, idx) =>
-        normalizeInvoiceItem({
-          id: it.id || `item-${idx + 1}`,
-          name: it.description,
-          category: it.category || PRODUCT_CATEGORIES.BATTERY,
-          specs: {},
-          hsn: it.hsn || (CATEGORY_CONFIG[it.category]?.defaultHsn || '8507'),
-          serialNo: '',
-          warranty: it.warranty || '36 Months',
-          qty: Number(it.qty) || 1,
-          unit: it.unit || 'Nos',
-          rate: Number(it.unitPrice) || 0,
-          isTaxInclusive: true,
-          gstRate: Number(it.gstRate) || (CATEGORY_CONFIG[it.category]?.defaultGstRate || 28),
-        })
-      ),
+      items: normalizedItemsForTotals,
       scrapExchange: {
         enabled: false,
         description: '',
@@ -244,11 +274,13 @@ export default function QuickCreateInvoiceModal({
       },
       additionalDiscount: 0,
       roundOffManual: null,
+      roundOff: quickTotals.roundOff,
       netPayable: finalTotal,
       notes: formData.notes,
       createdAt: getIsoTimestamp(),
     };
 
+    setIsSubmitting(true);
     setSuccessMessage('Invoice successfully created!');
     setTimeout(() => {
       onSaveInvoice(newInvoice);
@@ -272,7 +304,12 @@ export default function QuickCreateInvoiceModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-sm animate-fade-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="quick-create-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-sm animate-fade-in"
+    >
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl text-slate-100 overflow-hidden">
         {/* Header */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
@@ -281,13 +318,14 @@ export default function QuickCreateInvoiceModal({
               <Receipt className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Quick Create Multi-Category Invoice</h2>
+              <h2 id="quick-create-modal-title" className="text-base font-bold text-white">Quick Create Multi-Category Invoice</h2>
               <p className="text-xs text-slate-400">Battery • Inverter • Solar • Services</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close quick create invoice modal"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />
@@ -650,10 +688,11 @@ export default function QuickCreateInvoiceModal({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20"
+                disabled={isSubmitting}
+                className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20 disabled:opacity-60"
               >
                 <Save className="w-4 h-4 stroke-[2.5]" />
-                <span>Save Invoice</span>
+                <span>{isSubmitting ? 'Saving...' : 'Save Invoice'}</span>
               </button>
             </div>
           </div>

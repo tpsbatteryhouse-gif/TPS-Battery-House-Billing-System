@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Package,
   Search,
@@ -46,6 +46,15 @@ export default function CatalogItemPickerModal({
     });
   }, [catalog, selectedCat, searchQuery]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const getCatIcon = (cat) => {
@@ -64,7 +73,12 @@ export default function CatalogItemPickerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="catalog-picker-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
+    >
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
@@ -73,13 +87,14 @@ export default function CatalogItemPickerModal({
               <Package className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Select Product from Catalog</h2>
+              <h2 id="catalog-picker-modal-title" className="text-base font-bold text-white">Select Product from Catalog</h2>
               <p className="text-xs text-slate-400">Quickly add battery, inverter, solar, or service items</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close catalog picker"
             className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
@@ -124,6 +139,7 @@ export default function CatalogItemPickerModal({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Filter catalog items"
               placeholder="Filter by name, brand, model, rating (150Ah, 1100VA, 550W), HSN..."
               className="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
             />

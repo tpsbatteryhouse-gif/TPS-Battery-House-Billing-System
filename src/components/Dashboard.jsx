@@ -1,36 +1,23 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Plus,
   Search,
   X,
   FileText,
-  CheckCircle2,
+  User,
+  Package,
   Clock,
-  TrendingUp,
-  AlertTriangle,
-  FileEdit,
+  Calendar,
   ArrowRight,
   Eye,
+  MessageSquare,
   Sparkles,
-  BatteryCharging,
-  Zap,
-  Sun,
-  Wrench,
-  Layers,
-  Filter,
-  Calendar,
-  ShieldCheck,
   ChevronRight,
 } from 'lucide-react';
-import { MOCK_USER, INVOICE_STATUSES } from '../data/mockData';
+import { MOCK_USER } from '../data/mockData';
 import { useAuth } from '../context/useAuth';
-import { formatINR } from '../utils/numberToWords';
 import { getTimeBasedGreeting } from '../utils/idGenerator';
-import {
-  PRODUCT_CATEGORIES,
-  CATEGORY_CONFIG,
-  normalizeInvoiceItem,
-} from '../utils/categories';
+import { PRODUCT_CATEGORIES } from '../utils/categories';
 import {
   calculateDashboardMetrics,
   DASHBOARD_PERIODS,
@@ -38,813 +25,1040 @@ import {
   getIndianFinancialYear,
 } from '../utils/dashboardFinancialMetrics';
 
+// Format currency in Indian numbering format
+const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// Status visual mapping (matching Home.dc.html specifications)
+const STAT_CONFIG = {
+  Paid: { label: 'Paid', fg: '#6EE7A0', bg: '#123221' },
+  Pending: { label: 'Waiting', fg: '#FFC857', bg: '#2A2210' },
+  Overdue: { label: 'Late', fg: '#FF8A80', bg: '#3A1714' },
+  Draft: { label: 'Unfinished', fg: '#D8D2C4', bg: '#262B33' },
+};
+
 export default function Dashboard({
-  invoices,
+  invoices = [],
   onNewInvoice,
   onOpenInvoice,
   onViewAllInvoices,
+  onNavigateToCatalog,
+  onNavigateToCustomers,
 }) {
   const [selectedPeriod, setSelectedPeriod] = useState(DASHBOARD_PERIODS.ALL);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('All');
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   const [greeting] = useState(() => getTimeBasedGreeting());
-  const authContext = useAuth();
-  const userName = authContext?.member?.displayName || authContext?.user?.displayName || MOCK_USER.name;
+  const [todayFormatted] = useState(() =>
+    new Date().toLocaleDateString('en-IN', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    })
+  );
 
-  // Compute Authoritative Dashboard Metrics using centralized engine
+  const authContext = useAuth();
+  const userName =
+    authContext?.member?.displayName ||
+    authContext?.user?.displayName ||
+    MOCK_USER.name;
+
+  // Current Fiscal Year label
+  const [currentFyLabel] = useState(
+    () => `FY ${getIndianFinancialYear(new Date())}`
+  );
+
+  // Compute Authoritative Financial & Operational Metrics
   const metrics = useMemo(() => {
     return calculateDashboardMetrics(invoices, { period: selectedPeriod });
   }, [invoices, selectedPeriod]);
 
-  // Current Fiscal Year label (e.g. "FY 2026-27")
-  const [currentFyLabel] = useState(() => `FY ${getIndianFinancialYear(new Date())}`);
+  // Handle Escape key to close the pending breakdown modal
+  useEffect(() => {
+    if (!isPendingModalOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsPendingModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPendingModalOpen]);
 
-  // Filter and search invoices for the Recent Invoices table
-  // Synchronized with selected reporting period
-  const filteredInvoices = useMemo(() => {
-    const baseInvoices = metrics.invoices.all;
+  // Financial summary numbers
+  const received = metrics.financials.collectedRevenue || 0;
+  const waiting = metrics.financials.pendingAmount || 0;
+  const late = metrics.financials.overdueAmount || 0;
+  const toCollect = waiting + late;
+  const made = metrics.counts.issuedCount || 0;
 
-    return baseInvoices
-      .filter((inv) => {
-        // Status filter
-        if (selectedStatus !== 'All' && inv.paymentStatus !== selectedStatus) {
-          return false;
-        }
+  // Filter pending invoices specifically for the drill-down view
+  const pendingInvoices = useMemo(() => {
+    return metrics.invoices.all.filter((inv) => inv.paymentStatus === 'Pending');
+  }, [metrics.invoices.all]);
 
-        // Category filter: does invoice contain any item with selected category?
-        if (selectedCategory !== 'All') {
-          const hasCategory = (inv.items || []).some((rawItem) => {
-            const item = normalizeInvoiceItem(rawItem);
-            return item.category === selectedCategory;
-          });
-          if (!hasCategory) return false;
-        }
+  const pendingCustomersCount = useMemo(() => {
+    const set = new Set(
+      pendingInvoices
+        .map((inv) => (inv.customer?.name || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    return set.size || pendingInvoices.length;
+  }, [pendingInvoices]);
 
-        // Search query (case-insensitive for invoiceNumber, customer.name, and item names)
-        if (searchQuery.trim() !== '') {
-          const query = searchQuery.toLowerCase().trim();
-          const invNo = (inv.invoiceNumber || '').toLowerCase();
-          const client = (inv.customer?.name || '').toLowerCase();
-          const itemsMatch = (inv.items || []).some((it) =>
-            (it.name || '').toLowerCase().includes(query)
-          );
-          return invNo.includes(query) || client.includes(query) || itemsMatch;
-        }
+  // Compute unique customers with outstanding debt
+  const uncollectedInvoices = useMemo(() => {
+    return metrics.invoices.all.filter(
+      (inv) => inv.paymentStatus === 'Pending' || inv.paymentStatus === 'Overdue'
+    );
+  }, [metrics.invoices.all]);
 
+  const uncollectedCustomersCount = useMemo(() => {
+    const set = new Set(
+      uncollectedInvoices
+        .map((inv) => (inv.customer?.name || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    return set.size || uncollectedInvoices.length;
+  }, [uncollectedInvoices]);
+
+  // "Needs your attention" list (Overdue > Pending > Draft)
+  const attentionList = useMemo(() => {
+    const priority = { Overdue: 0, Pending: 1, Draft: 2 };
+    return metrics.invoices.all
+      .filter((b) => b.paymentStatus === 'Overdue' || b.paymentStatus === 'Pending' || b.paymentStatus === 'Draft')
+      .sort((a, b) => (priority[a.paymentStatus] ?? 9) - (priority[b.paymentStatus] ?? 9))
+      .slice(0, 6)
+      .map((b) => {
+        const isDraft = b.paymentStatus === 'Draft';
+        const isOverdue = b.paymentStatus === 'Overdue';
+        const note = isOverdue
+          ? 'Payment is late'
+          : b.paymentStatus === 'Pending'
+          ? 'Waiting for payment'
+          : 'Bill not finished yet';
+        const cfg = STAT_CONFIG[b.paymentStatus] || STAT_CONFIG.Draft;
+        return {
+          invoice: b,
+          name: b.customer?.name || (isDraft ? 'Unsaved Draft' : 'Customer'),
+          amountText: money(b.netPayable),
+          isDraft,
+          note,
+          color: cfg.fg,
+        };
+      });
+  }, [metrics.invoices.all]);
+
+  // Category sales distribution
+  const categoriesList = useMemo(() => {
+    const totalSold = metrics.financials.totalBilled || 0;
+    const cats = [
+      {
+        label: 'Inverters',
+        value: metrics.categories.net[PRODUCT_CATEGORIES.INVERTER] || 0,
+        color: '#5BC0FF',
+      },
+      {
+        label: 'Batteries',
+        value: metrics.categories.net[PRODUCT_CATEGORIES.BATTERY] || 0,
+        color: '#F2A516',
+      },
+      {
+        label: 'Services',
+        value: metrics.categories.net[PRODUCT_CATEGORIES.SERVICES] || 0,
+        color: '#C4A1FF',
+      },
+      {
+        label: 'Solar panels',
+        value: metrics.categories.net[PRODUCT_CATEGORIES.SOLAR] || 0,
+        color: '#6EE7A0',
+      },
+    ];
+
+    return cats.map((c) => {
+      const pct = totalSold > 0 ? Math.round((c.value / totalSold) * 100) : 0;
+      return {
+        ...c,
+        amountText: money(c.value),
+        pctText: `${pct}%`,
+        width: `${pct}%`,
+      };
+    });
+  }, [metrics]);
+
+  // Filter definitions for "Your bills" section
+  const filters = useMemo(() => {
+    return [
+      { id: 'all', label: 'All', count: metrics.invoices.all.length },
+      { id: 'paid', label: 'Paid', count: metrics.counts.paidCount },
+      { id: 'pending', label: 'Waiting', count: metrics.counts.pendingCount },
+      { id: 'overdue', label: 'Late', count: metrics.counts.overdueCount },
+      { id: 'draft', label: 'Unfinished', count: metrics.counts.draftCount },
+    ];
+  }, [metrics]);
+
+  // Filtered & searched bills list
+  const filteredBills = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return metrics.invoices.all
+      .filter((b) => {
+        if (statusFilter === 'all') return true;
+        if (statusFilter === 'paid') return b.paymentStatus === 'Paid';
+        if (statusFilter === 'pending') return b.paymentStatus === 'Pending';
+        if (statusFilter === 'overdue') return b.paymentStatus === 'Overdue';
+        if (statusFilter === 'draft') return b.paymentStatus === 'Draft';
         return true;
       })
+      .filter((b) => {
+        if (!q) return true;
+        const name = (b.customer?.name || '').toLowerCase();
+        const no = (b.invoiceNumber || '').toLowerCase();
+        const items = (b.items || [])
+          .map((i) => i.name || '')
+          .join(' ')
+          .toLowerCase();
+        return name.includes(q) || no.includes(q) || items.includes(q);
+      })
       .sort((a, b) => {
-        const rawA = new Date(a.createdAt || a.invoiceDate).getTime();
-        const rawB = new Date(b.createdAt || b.invoiceDate).getTime();
-        const dateA = !isNaN(rawA) ? rawA : 0;
-        const dateB = !isNaN(rawB) ? rawB : 0;
-        return dateB - dateA;
+        const tA = new Date(a.createdAt || a.invoiceDate || 0).getTime() || 0;
+        const tB = new Date(b.createdAt || b.invoiceDate || 0).getTime() || 0;
+        return tB - tA;
       });
-  }, [metrics.invoices.all, searchQuery, selectedStatus, selectedCategory]);
+  }, [metrics.invoices.all, statusFilter, searchQuery]);
 
-  // Status Badge Component
-  const renderStatusBadge = (status) => {
-    switch (status) {
-      case INVOICE_STATUSES.PAID:
-        return (
-          <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full text-[11px] font-semibold">
-            <CheckCircle2 className="w-3 h-3" />
-            Paid
-          </span>
-        );
-      case INVOICE_STATUSES.PENDING:
-        return (
-          <span className="inline-flex items-center gap-1 bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full text-[11px] font-semibold">
-            <Clock className="w-3 h-3" />
-            Pending
-          </span>
-        );
-      case INVOICE_STATUSES.OVERDUE:
-        return (
-          <span className="inline-flex items-center gap-1 bg-rose-500/10 text-rose-400 border border-rose-500/20 px-2 py-0.5 rounded-full text-[11px] font-semibold">
-            <AlertTriangle className="w-3 h-3" />
-            Overdue
-          </span>
-        );
-      case INVOICE_STATUSES.DRAFT:
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 bg-slate-700/40 text-slate-400 border border-slate-600/30 px-2 py-0.5 rounded-full text-[11px] font-semibold">
-            <FileEdit className="w-3 h-3" />
-            Draft
-          </span>
-        );
-    }
-  };
-
-  // Category Icon helper
-  const getCatIcon = (cat, className = 'w-3.5 h-3.5') => {
-    switch (cat) {
-      case PRODUCT_CATEGORIES.BATTERY:
-        return <BatteryCharging className={className} />;
-      case PRODUCT_CATEGORIES.INVERTER:
-        return <Zap className={className} />;
-      case PRODUCT_CATEGORIES.SOLAR:
-        return <Sun className={className} />;
-      case PRODUCT_CATEGORIES.SERVICES:
-        return <Wrench className={className} />;
-      default:
-        return <Layers className={className} />;
-    }
+  // Handle WhatsApp reminder trigger for overdue/pending customers
+  const handleSendReminder = (e, inv) => {
+    e.stopPropagation();
+    if (!inv) return;
+    const phone = (inv.customer?.phone || '').replace(/\D/g, '');
+    const custName = inv.customer?.name || 'Valued Customer';
+    const billNo = inv.invoiceNumber || 'Bill';
+    const amt = money(inv.netPayable);
+    const msg = `Dear ${custName}, this is a friendly payment reminder from TPS Batteries House regarding ${billNo} for the amount of ${amt}. Please arrange for settlement at your convenience. Thank you!`;
+    const url =
+      phone.length >= 10
+        ? `https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (
-    <div className="space-y-6">
-      {/* Welcome Banner */}
-      <section className="bg-gradient-to-r from-slate-900 via-slate-900/90 to-amber-950/30 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl -z-10 pointer-events-none"></div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" />
-                TPS BATTERYS HOUSE • Multi-Category Portal
-              </span>
-            </div>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-              {greeting}, {userName}!
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400">
-              Manage Batteries, Inverters, Solar Systems, and Installation Services billing.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 sm:shrink-0">
-            <button
-              type="button"
-              onClick={onNewInvoice}
-              className="w-full sm:w-auto px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-500/20 active:scale-95 group"
-            >
-              <Plus className="w-4 h-4 stroke-[3] group-hover:rotate-90 transition-transform" />
-              <span>New Invoice</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Reporting Period Selector Bar */}
+    <div
+      className="w-full text-[#F2EFE9] space-y-8 sm:space-y-10"
+      style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
+    >
+      {/* ============================================================== */}
+      {/* 1. GREETING & OVERVIEW BANNER                                   */}
+      {/* ============================================================== */}
       <section
-        aria-label="Reporting Period Filter"
-        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/60 border border-slate-800/80 rounded-xl px-4 py-2.5 shadow-sm"
+        aria-label="Greeting and Quick Creation"
+        className="flex flex-wrap items-center justify-between gap-6 bg-[#181C22] border border-[#2A3039] rounded-[20px] p-6 sm:p-8 shadow-xl"
       >
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-          <Calendar className="w-4 h-4 text-amber-400" />
-          <span>Reporting Period:</span>
-          <span className="text-white font-mono font-bold bg-slate-800/80 px-2 py-0.5 rounded text-[11px]">
-            {selectedPeriod === DASHBOARD_PERIODS.THIS_FY ? currentFyLabel : (PERIOD_LABELS[selectedPeriod] || metrics.periodLabel)}
-          </span>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-[#F2A516] uppercase tracking-wider flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" />
+              TPS BATTERIES HOUSE • SHOP PORTAL
+            </span>
+            <span className="text-slate-500">•</span>
+            <span className="text-xs sm:text-sm text-[#A8A294]">
+              {todayFormatted}
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#F2EFE9] tracking-tight leading-tight">
+            {greeting}, {userName}!
+          </h1>
+          <p className="text-sm sm:text-base text-[#A8A294]">
+            Here is how your shop is doing today.
+          </p>
         </div>
 
-        <div
-          role="radiogroup"
-          aria-label="Select reporting period"
-          className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 text-xs no-scrollbar"
+        <div>
+          <button
+            type="button"
+            onClick={onNewInvoice}
+            className="inline-flex items-center gap-3 h-14 sm:h-16 px-6 sm:px-8 rounded-2xl bg-[#F2A516] hover:bg-[#F5C451] text-[#1F1A14] text-lg sm:text-xl font-extrabold transition-all shadow-lg shadow-[#F2A516]/20 active:scale-95 group"
+          >
+            <Plus className="w-6 h-6 stroke-[3] group-hover:rotate-90 transition-transform" />
+            <span>Make a New Bill</span>
+          </button>
+        </div>
+      </section>
+
+      {/* ============================================================== */}
+      {/* 2. WHAT DO YOU WANT TO DO? (QUICK ACTION TILES)                */}
+      {/* ============================================================== */}
+      <section aria-labelledby="h-do">
+        <h2
+          id="h-do"
+          className="text-xl sm:text-2xl font-bold text-[#F2EFE9] mb-4 tracking-tight"
         >
-          {[
-            { id: DASHBOARD_PERIODS.ALL, label: 'All Time' },
-            { id: DASHBOARD_PERIODS.THIS_FY, label: currentFyLabel },
-            { id: DASHBOARD_PERIODS.THIS_MONTH, label: 'This Month' },
-            { id: DASHBOARD_PERIODS.THIS_WEEK, label: 'This Week' },
-            { id: DASHBOARD_PERIODS.TODAY, label: 'Today' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={selectedPeriod === item.id}
-              onClick={() => setSelectedPeriod(item.id)}
-              className={`px-3 py-1 rounded-lg font-medium whitespace-nowrap transition-all text-xs ${
-                selectedPeriod === item.id
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                  : 'bg-slate-950/60 text-slate-400 hover:text-white hover:bg-slate-800/80 border border-slate-800/60'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+          What do you want to do?
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Tile 1: Make a new bill */}
+          <button
+            type="button"
+            onClick={onNewInvoice}
+            className="flex flex-col justify-between gap-3 p-5 sm:p-6 rounded-[18px] bg-[#F2A516] hover:bg-[#F5C451] border border-[#F2A516] text-[#1F1A14] min-h-[148px] text-left transition-all active:scale-[0.98] shadow-md group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#1F1A14]/10 flex items-center justify-center">
+              <FileText className="w-6 h-6 stroke-[2.2]" />
+            </div>
+            <div>
+              <span className="block text-xl font-extrabold leading-snug">
+                Make a new bill
+              </span>
+              <span className="block text-sm text-[#1F1A14]/80 mt-0.5 font-medium">
+                Sell something to a customer
+              </span>
+            </div>
+          </button>
+
+          {/* Tile 2: Add a customer */}
+          <button
+            type="button"
+            onClick={onNavigateToCustomers}
+            className="flex flex-col justify-between gap-3 p-5 sm:p-6 rounded-[18px] bg-[#181C22] hover:bg-[#20262E] border border-[#2A3039] text-[#F2EFE9] min-h-[148px] text-left transition-all active:scale-[0.98] shadow-md group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center group-hover:bg-blue-500/20 transition-colors">
+              <User className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="block text-xl font-bold leading-snug">
+                Add a customer
+              </span>
+              <span className="block text-sm text-[#A8A294] mt-0.5">
+                Save their name and phone number
+              </span>
+            </div>
+          </button>
+
+          {/* Tile 3: Add an item */}
+          <button
+            type="button"
+            onClick={onNavigateToCatalog}
+            className="flex flex-col justify-between gap-3 p-5 sm:p-6 rounded-[18px] bg-[#181C22] hover:bg-[#20262E] border border-[#2A3039] text-[#F2EFE9] min-h-[148px] text-left transition-all active:scale-[0.98] shadow-md group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center group-hover:bg-purple-500/20 transition-colors">
+              <Package className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="block text-xl font-bold leading-snug">
+                Add an item
+              </span>
+              <span className="block text-sm text-[#A8A294] mt-0.5">
+                A new battery, inverter or service
+              </span>
+            </div>
+          </button>
+
+          {/* Tile 4: See past bills */}
+          <button
+            type="button"
+            onClick={onViewAllInvoices}
+            className="flex flex-col justify-between gap-3 p-5 sm:p-6 rounded-[18px] bg-[#181C22] hover:bg-[#20262E] border border-[#2A3039] text-[#F2EFE9] min-h-[148px] text-left transition-all active:scale-[0.98] shadow-md group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center group-hover:bg-amber-500/20 transition-colors">
+              <Clock className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="block text-xl font-bold leading-snug">
+                See past bills
+              </span>
+              <span className="block text-sm text-[#A8A294] mt-0.5">
+                Look up any bill you made
+              </span>
+            </div>
+          </button>
         </div>
       </section>
 
-      {/* Primary Redesigned KPI Metrics Hierarchy */}
-      <section aria-label="Authoritative Financial KPI Hierarchy">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {/* Card 1: Total Invoices (Authoritative Issued vs Draft) */}
-          <div
-            onClick={() => setSelectedStatus('All')}
-            className={`bg-slate-900/90 border rounded-2xl p-3.5 sm:p-5 transition-all shadow-lg flex flex-col justify-between cursor-pointer group ${
-              selectedStatus === 'All' ? 'border-blue-500/50 bg-slate-900' : 'border-slate-800 hover:border-slate-700/80'
-            }`}
+      {/* ============================================================== */}
+      {/* 3. YOUR MONEY (FINANCIAL SUMMARY & DEBT RECONCILIATION)        */}
+      {/* ============================================================== */}
+      <section aria-labelledby="h-money">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <h2
+            id="h-money"
+            className="text-xl sm:text-2xl font-bold text-[#F2EFE9] tracking-tight"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider group-hover:text-blue-400 transition-colors">
-                Total Invoices
-              </span>
-              <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center">
-                <FileText className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 sm:mt-3">
-              <div className="text-xl sm:text-2xl font-black font-mono text-white tracking-tight flex items-baseline gap-1.5">
-                <span>{metrics.counts.issuedCount}</span>
-                <span className="text-xs font-normal text-slate-400">issued</span>
-              </div>
-              <div className="mt-1">
-                {metrics.counts.draftCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedStatus(INVOICE_STATUSES.DRAFT);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:text-amber-300 font-medium transition-colors"
-                    title="Filter table by Draft invoices"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-                    <span>{metrics.counts.draftCount} draft in progress</span>
-                    <ChevronRight className="w-3 h-3" />
-                  </button>
-                ) : (
-                  <p className="text-[10px] sm:text-[11px] text-slate-500 truncate">
-                    All invoices finalized
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
+            Your money
+          </h2>
 
-          {/* Card 2: Collected Revenue (From Settled Paid Invoices) */}
+          {/* Reporting Period Switcher */}
           <div
-            onClick={() => setSelectedStatus(INVOICE_STATUSES.PAID)}
-            className={`bg-slate-900/90 border rounded-2xl p-3.5 sm:p-5 transition-all shadow-lg flex flex-col justify-between cursor-pointer group ${
-              selectedStatus === INVOICE_STATUSES.PAID ? 'border-emerald-500/50 bg-slate-900' : 'border-slate-800 hover:border-slate-700/80'
-            }`}
+            role="radiogroup"
+            aria-label="Select reporting period"
+            className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs no-scrollbar"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider group-hover:text-emerald-400 transition-colors">
-                Collected Revenue
-              </span>
-              <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 sm:mt-3">
-              <div className="text-xl sm:text-2xl font-black font-mono text-emerald-400 tracking-tight truncate">
-                {formatINR(metrics.financials.collectedRevenue)}
-              </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 mt-1 truncate">
-                <span className="text-white font-semibold font-mono">{metrics.counts.paidCount}</span> settled •{' '}
-                <span className="text-emerald-400 font-mono font-semibold">{metrics.rates.revenueCollectionRate}%</span> collected
-              </p>
-            </div>
-          </div>
-
-          {/* Card 3: Outstanding Balance (Pending within due terms) */}
-          <div
-            onClick={() => setSelectedStatus(INVOICE_STATUSES.PENDING)}
-            className={`bg-slate-900/90 border rounded-2xl p-3.5 sm:p-5 transition-all shadow-lg flex flex-col justify-between cursor-pointer group ${
-              selectedStatus === INVOICE_STATUSES.PENDING ? 'border-amber-500/50 bg-slate-900' : 'border-slate-800 hover:border-slate-700/80'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider group-hover:text-amber-400 transition-colors">
-                Outstanding
-              </span>
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center">
-                <Clock className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 sm:mt-3">
-              <div className="text-xl sm:text-2xl font-black font-mono text-amber-400 tracking-tight truncate">
-                {formatINR(metrics.financials.pendingAmount)}
-              </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 mt-1 truncate">
-                <span className="text-white font-semibold font-mono">{metrics.counts.pendingCount}</span> pending within terms
-              </p>
-            </div>
-          </div>
-
-          {/* Card 4: Overdue Debt (Past due date requiring collection) */}
-          <div
-            onClick={() => setSelectedStatus(INVOICE_STATUSES.OVERDUE)}
-            className={`bg-slate-900/90 border rounded-2xl p-3.5 sm:p-5 transition-all shadow-lg flex flex-col justify-between cursor-pointer group ${
-              selectedStatus === INVOICE_STATUSES.OVERDUE ? 'border-rose-500/50 bg-slate-900' : 'border-slate-800 hover:border-slate-700/80'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider group-hover:text-rose-400 transition-colors">
-                Overdue Debt
-              </span>
-              <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-400 flex items-center justify-center">
-                <AlertTriangle className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 sm:mt-3">
-              <div className="text-xl sm:text-2xl font-black font-mono text-rose-400 tracking-tight truncate">
-                {formatINR(metrics.financials.overdueAmount)}
-              </div>
-              <div className="mt-1 flex items-center justify-between gap-1">
-                <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                  <span className="text-white font-semibold font-mono">{metrics.counts.overdueCount}</span> past due date
-                </p>
-                {metrics.counts.overdueCount > 0 && (
-                  <span className="text-[10px] font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
-                    Follow-up
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Debt Reconciliation Summary Bar */}
-        <div className="mt-3 bg-slate-950/80 border border-slate-800/80 rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-slate-400">
-            <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-            <span>
-              Total Uncollected Debt: <strong className="text-amber-300 font-mono font-bold">{formatINR(metrics.financials.totalOutstanding)}</strong> ({metrics.counts.pendingCount + metrics.counts.overdueCount} invoices)
+            <span className="text-xs font-semibold text-[#A8A294] flex items-center gap-1 mr-1 shrink-0">
+              <Calendar className="w-3.5 h-3.5 text-[#F2A516]" />
+              Period:
             </span>
-          </div>
-          <div className="flex items-center gap-2 text-slate-400 font-mono text-[11px]">
-            <span>
-              Authoritative Billed: <strong className="text-white">{formatINR(metrics.financials.totalBilled)}</strong>
-            </span>
-            <span className="text-slate-600">|</span>
-            <span className="text-emerald-400">
-              {metrics.rates.invoicePaymentRate}% Settled ({metrics.counts.paidCount}/{metrics.counts.issuedCount})
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Category Business Performance Breakdown (Battery, Inverter, Solar, Services) */}
-      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-amber-400" />
-                <span>Category Sales Performance & Revenue Distribution</span>
-              </h2>
-            </div>
-            <p className="text-xs text-slate-400">
-              Pro-rated net revenue per category after scrap buyback and invoice discounts. Reconciles with authoritative billing.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            {/* Reconciliation Status Badge */}
-            {metrics.reconciliation.isBalanced ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Reconciled (100% Balanced)
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 rounded-lg">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                Discrepancy: {formatINR(metrics.reconciliation.discrepancy)}
-              </span>
-            )}
-
-            <span className="text-xs font-mono text-slate-400 bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
-              Total Billed: <strong className="text-white">{formatINR(metrics.financials.totalBilled)}</strong>
-            </span>
-          </div>
-        </div>
-
-        {/* Invoice Deductions Bridge (if deductions exist) */}
-        {metrics.financials.totalDeductions > 0 && (
-          <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>Gross Item Subtotal: <strong className="text-slate-200 font-mono">{formatINR(metrics.financials.grossCategoryTotal)}</strong></span>
-              <span className="text-slate-600">•</span>
-              <span>Invoice Deductions (Buyback/Discounts): <strong className="text-amber-400 font-mono">-{formatINR(metrics.financials.totalDeductions)}</strong></span>
-              <span className="text-slate-600">•</span>
-              <span>Net Authoritative Billed: <strong className="text-white font-mono">{formatINR(metrics.financials.totalBilled)}</strong></span>
-            </div>
-            <span className="text-[10px] text-slate-500 font-mono">
-              Pro-rated across categories without residual loss
-            </span>
-          </div>
-        )}
-
-        {/* 4 Reconciled Category Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* Battery */}
-          <div className="bg-slate-950/70 border border-amber-500/20 rounded-xl p-3.5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5 uppercase">
-                <BatteryCharging className="w-3.5 h-3.5" />
-                Battery Sales
-              </span>
-              <span className="text-[10px] font-mono text-slate-400 font-bold">
-                {metrics.categories.percentages[PRODUCT_CATEGORIES.BATTERY]}%
-              </span>
-            </div>
-            <div className="mt-2">
-              <div className="text-lg font-black font-mono text-white">
-                {formatINR(metrics.categories.net[PRODUCT_CATEGORIES.BATTERY])}
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className="bg-amber-400 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      metrics.categories.percentages[PRODUCT_CATEGORIES.BATTERY]
-                    )}%`,
-                  }}
-                ></div>
-              </div>
-            </div>
-          </div>
-
-          {/* Inverter */}
-          <div className="bg-slate-950/70 border border-sky-500/20 rounded-xl p-3.5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-sky-400 flex items-center gap-1.5 uppercase">
-                <Zap className="w-3.5 h-3.5" />
-                Inverter Sales
-              </span>
-              <span className="text-[10px] font-mono text-slate-400 font-bold">
-                {metrics.categories.percentages[PRODUCT_CATEGORIES.INVERTER]}%
-              </span>
-            </div>
-            <div className="mt-2">
-              <div className="text-lg font-black font-mono text-white">
-                {formatINR(metrics.categories.net[PRODUCT_CATEGORIES.INVERTER])}
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className="bg-sky-400 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      metrics.categories.percentages[PRODUCT_CATEGORIES.INVERTER]
-                    )}%`,
-                  }}
-                ></div>
-              </div>
-            </div>
-          </div>
-
-          {/* Solar */}
-          <div className="bg-slate-950/70 border border-emerald-500/20 rounded-xl p-3.5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1.5 uppercase">
-                <Sun className="w-3.5 h-3.5" />
-                Solar Sales
-              </span>
-              <span className="text-[10px] font-mono text-slate-400 font-bold">
-                {metrics.categories.percentages[PRODUCT_CATEGORIES.SOLAR]}%
-              </span>
-            </div>
-            <div className="mt-2">
-              <div className="text-lg font-black font-mono text-white">
-                {formatINR(metrics.categories.net[PRODUCT_CATEGORIES.SOLAR])}
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className="bg-emerald-400 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      metrics.categories.percentages[PRODUCT_CATEGORIES.SOLAR]
-                    )}%`,
-                  }}
-                ></div>
-              </div>
-            </div>
-          </div>
-
-          {/* Services */}
-          <div className="bg-slate-950/70 border border-purple-500/20 rounded-xl p-3.5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-purple-400 flex items-center gap-1.5 uppercase">
-                <Wrench className="w-3.5 h-3.5" />
-                Service Revenue
-              </span>
-              <span className="text-[10px] font-mono text-slate-400 font-bold">
-                {metrics.categories.percentages[PRODUCT_CATEGORIES.SERVICES]}%
-              </span>
-            </div>
-            <div className="mt-2">
-              <div className="text-lg font-black font-mono text-white">
-                {formatINR(metrics.categories.net[PRODUCT_CATEGORIES.SERVICES])}
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className="bg-purple-400 h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      metrics.categories.percentages[PRODUCT_CATEGORIES.SERVICES]
-                    )}%`,
-                  }}
-                ></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Recent Invoices Section with Search & Multi-Category Filters */}
-      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
-        {/* Section Heading & View All Action */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-              Recent Invoices
-            </h2>
-            <span className="text-xs px-2 py-0.5 bg-slate-800 text-slate-400 font-mono rounded-full">
-              {filteredInvoices.length}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onViewAllInvoices}
-              className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 transition-colors px-2.5 py-1.5 rounded-lg hover:bg-amber-500/10"
-            >
-              <span>View All Invoices</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Invoice Search & Category Filter Toolbar */}
-        <div className="space-y-3">
-          {/* Category Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
-            <span className="text-[11px] text-slate-400 flex items-center gap-1 shrink-0 mr-1">
-              <Filter className="w-3 h-3 text-amber-400" />
-              Category:
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('All')}
-              className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-all ${
-                selectedCategory === 'All'
-                  ? 'bg-amber-500 text-slate-950 font-bold'
-                  : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              All Categories
-            </button>
-            {Object.values(CATEGORY_CONFIG).map((cfg) => (
+            {[
+              { id: DASHBOARD_PERIODS.ALL, label: 'All Time' },
+              { id: DASHBOARD_PERIODS.THIS_FY, label: currentFyLabel },
+              { id: DASHBOARD_PERIODS.THIS_MONTH, label: 'This Month' },
+              { id: DASHBOARD_PERIODS.THIS_WEEK, label: 'This Week' },
+              { id: DASHBOARD_PERIODS.TODAY, label: 'Today' },
+            ].map((item) => (
               <button
-                key={cfg.id}
+                key={item.id}
                 type="button"
-                onClick={() => setSelectedCategory(cfg.id)}
-                className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap flex items-center gap-1 transition-all ${
-                  selectedCategory === cfg.id
-                    ? 'bg-amber-500 text-slate-950 font-bold'
-                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                role="radio"
+                aria-checked={selectedPeriod === item.id}
+                onClick={() => setSelectedPeriod(item.id)}
+                className={`px-3 py-1.5 rounded-xl font-semibold whitespace-nowrap transition-all ${
+                  selectedPeriod === item.id
+                    ? 'bg-[#3A2D0C] text-[#F2EFE9] border-2 border-[#F2A516] shadow-sm'
+                    : 'bg-[#181C22] text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E] border border-[#2A3039]'
                 }`}
               >
-                {getCatIcon(cfg.id)}
-                <span>{cfg.label}</span>
+                {item.label}
               </button>
             ))}
           </div>
+        </div>
 
-          {/* Search Bar & Status Filters */}
-          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-            {/* Functional Search Bar */}
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search invoice #, customer, or product name..."
-                className="w-full bg-slate-950 border border-slate-800 focus:border-amber-500 rounded-xl pl-9 pr-9 py-2 text-xs text-white placeholder-slate-500 focus:outline-none transition-all shadow-inner"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-white p-0.5 rounded transition-colors"
-                  title="Clear search"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+        {/* 4 Financial Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Card 1: Money received */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setStatusFilter('paid')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setStatusFilter('paid');
+              }
+            }}
+            className={`bg-[#181C22] border rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between ${
+              statusFilter === 'paid'
+                ? 'border-[#6EE7A0]'
+                : 'border-[#2A3039] hover:border-emerald-500/50 hover:bg-[#20262E]'
+            }`}
+          >
+            <div className="text-sm font-semibold text-[#A8A294] group-hover:text-emerald-400 transition-colors">
+              Money received
             </div>
+            <div className="text-3xl sm:text-4xl font-extrabold font-mono text-[#6EE7A0] leading-tight my-2.5 truncate">
+              {money(received)}
+            </div>
+            <div className="text-sm text-[#A8A294]">
+              From {plural(metrics.counts.paidCount, 'paid bill', 'paid bills')}
+            </div>
+          </div>
 
-            {/* Status Filter Buttons */}
-            <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0 text-xs">
-              {['All', INVOICE_STATUSES.PAID, INVOICE_STATUSES.PENDING, INVOICE_STATUSES.OVERDUE, INVOICE_STATUSES.DRAFT].map(
-                (status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => setSelectedStatus(status)}
-                    className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-all ${
-                      selectedStatus === status
-                        ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                        : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white'
-                    }`}
-                  >
-                    {status}
-                  </button>
-                )
-              )}
+          {/* Card 2: Waiting to be paid (Interactive Drill-Down Card) */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setIsPendingModalOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsPendingModalOpen(true);
+              }
+            }}
+            className="bg-[#181C22] border border-[#2A3039] hover:border-[#FFC857] hover:bg-[#20262E] rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between relative overflow-hidden"
+            title="Click to view detailed breakdown of pending customer balances"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-[#A8A294] group-hover:text-amber-400 transition-colors">
+                Waiting to be paid
+              </span>
+              <span className="text-[11px] font-bold text-[#FFC857] bg-[#2A2210] border border-[#5C4513] px-2 py-0.5 rounded-full flex items-center gap-1 group-hover:bg-[#3A2D0C] transition-colors">
+                <span>View bills</span>
+                <ChevronRight className="w-3 h-3" />
+              </span>
+            </div>
+            <div className="text-3xl sm:text-4xl font-extrabold font-mono text-[#FFC857] leading-tight my-2.5 truncate">
+              {money(waiting)}
+            </div>
+            <div className="flex items-center justify-between text-sm text-[#A8A294]">
+              <span>{plural(metrics.counts.pendingCount, 'bill', 'bills')}, not late yet</span>
+              <span className="text-xs text-[#FFC857] font-semibold underline underline-offset-2 opacity-90 group-hover:opacity-100">
+                Breakdown →
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Late payments */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setStatusFilter('overdue')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setStatusFilter('overdue');
+              }
+            }}
+            className={`bg-[#181C22] border rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between ${
+              statusFilter === 'overdue'
+                ? 'border-[#FF8A80]'
+                : 'border-[#6B2B26] hover:border-rose-500/50 hover:bg-[#20262E]'
+            }`}
+          >
+            <div className="text-sm font-semibold text-[#A8A294] group-hover:text-rose-400 transition-colors">
+              Late payments
+            </div>
+            <div className="text-3xl sm:text-4xl font-extrabold font-mono text-[#FF8A80] leading-tight my-2.5 truncate">
+              {money(late)}
+            </div>
+            <div className="text-sm text-[#A8A294]">
+              {plural(metrics.counts.overdueCount, 'bill is', 'bills are')} past the due date
+            </div>
+          </div>
+
+          {/* Card 4: Bills made */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setStatusFilter('all')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setStatusFilter('all');
+              }
+            }}
+            className={`bg-[#181C22] border rounded-[18px] p-5 sm:p-6 transition-all shadow-md cursor-pointer group flex flex-col justify-between ${
+              statusFilter === 'all'
+                ? 'border-[#F2A516]'
+                : 'border-[#2A3039] hover:border-slate-500 hover:bg-[#20262E]'
+            }`}
+          >
+            <div className="text-sm font-semibold text-[#A8A294] group-hover:text-white transition-colors">
+              Bills made
+            </div>
+            <div className="text-3xl sm:text-4xl font-extrabold font-mono text-[#F2EFE9] leading-tight my-2.5">
+              {made}
+            </div>
+            <div className="text-sm text-[#A8A294]">
+              {metrics.counts.draftCount === 0
+                ? 'All finished'
+                : `${plural(metrics.counts.draftCount, 'more bill', 'more bills')} not finished`}
             </div>
           </div>
         </div>
 
-        {/* Invoices List Display */}
-        {filteredInvoices.length === 0 ? (
-          <div className="text-center py-12 px-4 border border-dashed border-slate-800 rounded-xl space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-slate-800/80 text-slate-500 flex items-center justify-center mx-auto">
-              <Search className="w-6 h-6" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-white">No matching invoices found</h3>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                {searchQuery || selectedStatus !== 'All' || selectedCategory !== 'All'
-                  ? `No invoices matched your filter (${selectedStatus}, Category: ${selectedCategory}) or query "${searchQuery}".`
-                  : `No invoices recorded for ${selectedPeriod === DASHBOARD_PERIODS.THIS_FY ? currentFyLabel : (PERIOD_LABELS[selectedPeriod] || metrics.periodLabel)}.`}
-              </p>
-            </div>
-            <div className="pt-1 flex items-center justify-center gap-2">
-              {(searchQuery || selectedStatus !== 'All' || selectedCategory !== 'All' || selectedPeriod !== DASHBOARD_PERIODS.ALL) && (
+        {/* Debt Collection Line */}
+        <div className="mt-4 bg-[#2A2210] border border-[#5C4513] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-base sm:text-lg">
+          <div className="text-[#FFC857] font-medium">
+            {toCollect > 0 ? (
+              <>
+                You still have <strong className="font-bold text-[#F2EFE9] font-mono">{money(toCollect)}</strong> to collect from{' '}
+                <strong className="font-bold text-[#F2EFE9]">{plural(uncollectedCustomersCount, 'customer', 'customers')}</strong>.
+              </>
+            ) : (
+              <span className="text-[#6EE7A0]">
+                All payments are settled! There is zero outstanding debt.
+              </span>
+            )}
+          </div>
+          <div className="text-xs sm:text-sm font-mono text-[#A8A294]">
+            Total Authoritative Billed: <span className="text-white font-bold">{money(metrics.financials.totalBilled)}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* ============================================================== */}
+      {/* 4. TWO-COLUMN SPLIT: NEEDS ATTENTION & WHAT YOU SOLD           */}
+      {/* ============================================================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* 4A. Needs your attention (col-span-7) */}
+        <section
+          aria-labelledby="h-attn"
+          className="lg:col-span-7 bg-[#181C22] border border-[#2A3039] rounded-[20px] p-6 sm:p-7 shadow-xl space-y-4"
+        >
+          <div>
+            <h2
+              id="h-attn"
+              className="text-xl sm:text-2xl font-bold text-[#F2EFE9] tracking-tight"
+            >
+              Needs your attention
+            </h2>
+            <p className="text-sm text-[#A8A294] mt-1">
+              Customers who still have to pay you, and bills you have not finished.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            {attentionList.length === 0 ? (
+              <div className="p-8 border border-dashed border-[#2A3039] rounded-2xl text-center text-[#A8A294] space-y-2">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto">
+                  ✓
+                </div>
+                <div className="text-base font-semibold text-white">
+                  Everything looks clean!
+                </div>
+                <p className="text-xs">
+                  No overdue payments, pending balances, or unfinished drafts require action right now.
+                </p>
+              </div>
+            ) : (
+              attentionList.map(({ invoice: inv, name, amountText, isDraft, note, color }) => (
+                <div
+                  key={inv.id || inv.invoiceNumber}
+                  className="bg-[#12161B] border border-[#2A3039] hover:border-[#7A7568] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4 transition-colors"
+                >
+                  <div className="flex-1 min-w-[200px]">
+                    <div className="text-base sm:text-lg font-bold text-[#F2EFE9] truncate">
+                      {name}
+                    </div>
+                    <div
+                      className="text-xs sm:text-sm font-semibold tracking-wide"
+                      style={{ color }}
+                    >
+                      {note} {inv.invoiceNumber && `• ${inv.invoiceNumber}`}
+                    </div>
+                  </div>
+
+                  <div className="text-right text-lg sm:text-xl font-bold font-mono text-[#F2EFE9] min-w-[90px]">
+                    {amountText}
+                  </div>
+
+                  <div>
+                    {isDraft ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenInvoice(inv)}
+                        className="inline-flex items-center gap-1.5 h-11 px-4 rounded-xl bg-[#20262E] hover:bg-[#3A2D0C] border border-[#7A7568] hover:border-[#F2A516] text-[#F2EFE9] text-sm font-semibold transition-all"
+                      >
+                        <span>Finish this bill</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => handleSendReminder(e, inv)}
+                        className="inline-flex items-center gap-1.5 h-11 px-4 rounded-xl bg-[#20262E] hover:bg-[#3A1714] border border-[#7A7568] hover:border-[#FF8A80] text-[#F2EFE9] text-sm font-semibold transition-all"
+                        title="Send reminder on WhatsApp"
+                      >
+                        <MessageSquare className="w-4 h-4 text-emerald-400" />
+                        <span>Send reminder</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* 4B. What you sold (col-span-5) */}
+        <section
+          aria-labelledby="h-sold"
+          className="lg:col-span-5 bg-[#181C22] border border-[#2A3039] rounded-[20px] p-6 sm:p-7 shadow-xl space-y-4"
+        >
+          <div>
+            <h2
+              id="h-sold"
+              className="text-xl sm:text-2xl font-bold text-[#F2EFE9] tracking-tight"
+            >
+              What you sold
+            </h2>
+            <p className="text-sm text-[#A8A294] mt-1">
+              Total sold: <strong className="text-white font-mono">{money(metrics.financials.totalBilled)}</strong> (after discounts)
+            </p>
+          </div>
+
+          <div className="space-y-5 pt-2">
+            {categoriesList.map((c) => (
+              <div key={c.label} className="space-y-2">
+                <div className="flex justify-between items-baseline gap-2 text-sm sm:text-base">
+                  <span className="font-semibold text-[#F2EFE9]">{c.label}</span>
+                  <span className="font-mono">
+                    <b className="text-white font-bold">{c.amountText}</b>{' '}
+                    <span className="text-[#A8A294] text-xs">· {c.pctText}</span>
+                  </span>
+                </div>
+                <div
+                  className="h-3.5 rounded-full bg-[#12161B] border border-[#2A3039] overflow-hidden"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ backgroundColor: c.color, width: c.width }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* ============================================================== */}
+      {/* 5. YOUR BILLS (FILTERABLE INVOICES TABLE & SEARCH)             */}
+      {/* ============================================================== */}
+      <section
+        aria-labelledby="h-bills"
+        className="bg-[#181C22] border border-[#2A3039] rounded-[20px] p-6 sm:p-8 shadow-xl space-y-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <h2
+              id="h-bills"
+              className="text-xl sm:text-2xl font-bold text-[#F2EFE9] tracking-tight"
+            >
+              Your bills
+            </h2>
+            <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#20262E] text-[#A8A294] border border-[#2A3039] font-mono">
+              {filteredBills.length}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onViewAllInvoices}
+            className="text-sm sm:text-base font-semibold text-[#F2A516] hover:text-[#F5C451] underline underline-offset-4 transition-colors"
+          >
+            See all past bills →
+          </button>
+        </div>
+
+        {/* Filter Pills with Counts */}
+        <div className="flex flex-wrap gap-2.5">
+          {filters.map((f) => {
+            const isActive = statusFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`h-11 sm:h-12 px-5 sm:px-6 rounded-xl font-semibold text-sm sm:text-base transition-all flex items-center gap-1.5 ${
+                  isActive
+                    ? 'bg-[#3A2D0C] border-[3px] border-[#F2A516] text-[#F2EFE9] shadow-sm'
+                    : 'bg-[#20262E] hover:bg-[#2A3039] text-[#F2EFE9] border border-[#7A7568]'
+                }`}
+              >
+                <span>{f.label}</span>
+                <span className="text-xs font-mono opacity-80">({f.count})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search Field */}
+        <div className="space-y-1.5 max-w-lg">
+          <label
+            htmlFor="f-search"
+            className="block text-sm sm:text-base font-semibold text-[#F2EFE9]"
+          >
+            Find a bill
+          </label>
+          <div className="relative">
+            <Search className="w-5 h-5 text-[#9A9486] absolute left-3.5 top-3.5" />
+            <input
+              id="f-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Type a customer name or item"
+              autoComplete="off"
+              className="w-full h-12 bg-[#0F1216] text-[#F2EFE9] placeholder-[#9A9486] border-[1.5px] border-[#7A7568] focus:border-[#FFD479] rounded-xl pl-11 pr-10 text-sm sm:text-base focus:outline-none transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-3.5 text-[#9A9486] hover:text-[#F2EFE9] p-0.5"
+                title="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Bills List / Table */}
+        <div className="space-y-3">
+          {filteredBills.length === 0 ? (
+            <div className="border-2 border-dashed border-[#7A7568] rounded-2xl p-8 text-center text-[#A8A294] text-base space-y-2">
+              <p>No bills found. Try a different word, or pick All.</p>
+              {(searchQuery || statusFilter !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
-                    setSelectedStatus('All');
-                    setSelectedCategory('All');
-                    setSelectedPeriod(DASHBOARD_PERIODS.ALL);
+                    setStatusFilter('all');
                   }}
-                  className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 rounded-lg transition-colors"
+                  className="px-4 py-2 rounded-xl bg-[#20262E] text-white text-sm font-semibold hover:bg-[#2A3039]"
                 >
-                  Clear All Filters
+                  Clear Filters
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onNewInvoice}
-                className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 rounded-lg flex items-center gap-1.5 transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create Invoice</span>
-              </button>
             </div>
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto border border-slate-800 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-950/70 border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px] font-semibold">
-                    <th className="py-3 px-3.5">Invoice #</th>
-                    <th className="py-3 px-3.5">Client & Items</th>
-                    <th className="py-3 px-3.5">Categories</th>
-                    <th className="py-3 px-3.5">Date</th>
-                    <th className="py-3 px-3.5 text-right">Amount (₹)</th>
-                    <th className="py-3 px-3.5 text-center">Status</th>
-                    <th className="py-3 px-3.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60 font-sans">
-                  {filteredInvoices.slice(0, 7).map((inv) => {
-                    // Extract unique categories in this invoice
-                    const itemCategories = Array.from(
-                      new Set(
-                        (inv.items || []).map((it) => normalizeInvoiceItem(it).category || PRODUCT_CATEGORIES.BATTERY)
-                      )
-                    );
+          ) : (
+            filteredBills.slice(0, 10).map((b) => {
+              const cfg = STAT_CONFIG[b.paymentStatus] || STAT_CONFIG.Draft;
+              const itemsSummary =
+                (b.items || [])
+                  .map((it) => it.name)
+                  .filter(Boolean)
+                  .join(' + ') || 'General sales items';
 
-                    return (
-                      <tr
-                        key={inv.id || inv.invoiceNumber}
-                        onClick={() => onOpenInvoice(inv)}
-                        className="hover:bg-slate-800/40 cursor-pointer transition-colors group"
-                      >
-                        <td className="py-3 px-3.5 font-mono font-bold text-amber-400 group-hover:text-amber-300">
-                          {inv.invoiceNumber}
-                        </td>
-                        <td className="py-3 px-3.5">
-                          <div className="font-semibold text-white truncate max-w-[200px]">
-                            {inv.customer?.name || 'Walk-in Customer'}
-                          </div>
-                          <div className="text-[11px] text-slate-400 truncate max-w-[220px]">
-                            {(inv.items || []).map((i) => i.name).filter(Boolean).join(', ') || 'Invoice items'}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3.5">
-                          <div className="flex flex-wrap gap-1">
-                            {itemCategories.map((c) => {
-                              const cfg = CATEGORY_CONFIG[c] || CATEGORY_CONFIG[PRODUCT_CATEGORIES.BATTERY];
-                              return (
-                                <span
-                                  key={c}
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${cfg.badgeClass} flex items-center gap-1`}
-                                >
-                                  {getCatIcon(c, 'w-2.5 h-2.5')}
-                                  <span>{cfg.shortLabel}</span>
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3.5 text-slate-300 font-mono text-[11px]">
-                          {inv.invoiceDate}
-                        </td>
-                        <td className="py-3 px-3.5 text-right font-mono font-bold text-white text-xs">
-                          {formatINR(inv.netPayable || 0)}
-                        </td>
-                        <td className="py-3 px-3.5 text-center">
-                          {renderStatusBadge(inv.paymentStatus)}
-                        </td>
-                        <td className="py-3 px-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenInvoice(inv);
-                            }}
-                            className="p-1.5 text-slate-400 hover:text-amber-400 hover:bg-slate-800 rounded-lg transition-colors"
-                            title="Open in Tax Bill Studio"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Cards View */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
-              {filteredInvoices.slice(0, 7).map((inv) => {
-                const itemCategories = Array.from(
-                  new Set(
-                    (inv.items || []).map((it) => normalizeInvoiceItem(it).category || PRODUCT_CATEGORIES.BATTERY)
-                  )
-                );
-
-                return (
-                  <div
-                    key={inv.id || inv.invoiceNumber}
-                    onClick={() => onOpenInvoice(inv)}
-                    className="p-3.5 bg-slate-950/70 border border-slate-800 hover:border-slate-700 rounded-xl space-y-2.5 cursor-pointer transition-all shadow-md"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-bold text-amber-400 text-xs">
-                        {inv.invoiceNumber}
-                      </span>
-                      {renderStatusBadge(inv.paymentStatus)}
+              return (
+                <div
+                  key={b.id || b.invoiceNumber}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpenInvoice(b)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenInvoice(b);
+                    }
+                  }}
+                  className="bg-[#12161B] border border-[#2A3039] hover:border-[#7A7568] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-6 cursor-pointer transition-all hover:bg-[#181C22] group"
+                >
+                  {/* Customer & Item details */}
+                  <div className="flex-1 min-w-[240px]">
+                    <div className="text-base sm:text-lg font-bold text-[#F2EFE9] group-hover:text-[#F2A516] transition-colors leading-snug">
+                      {b.customer?.name || 'Walk-in Customer'}
                     </div>
-
-                    <div>
-                      <h4 className="font-semibold text-white text-xs truncate">
-                        {inv.customer?.name || 'Walk-in Customer'}
-                      </h4>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        {(inv.items || []).map((i) => i.name).filter(Boolean).join(', ') || 'Invoice items'}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1">
-                      {itemCategories.map((c) => {
-                        const cfg = CATEGORY_CONFIG[c] || CATEGORY_CONFIG[PRODUCT_CATEGORIES.BATTERY];
-                        return (
-                          <span
-                            key={c}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${cfg.badgeClass}`}
-                          >
-                            {cfg.shortLabel}
-                          </span>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px]">
-                      <span className="text-slate-400 font-mono">{inv.invoiceDate}</span>
-                      <span className="font-mono font-bold text-white text-xs">
-                        {formatINR(inv.netPayable || 0)}
-                      </span>
+                    <div className="text-xs sm:text-sm text-[#A8A294] truncate max-w-md mt-0.5">
+                      {itemsSummary}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </>
-        )}
+
+                  {/* Date & Bill Number */}
+                  <div className="text-xs sm:text-sm text-[#A8A294] font-mono min-w-[140px]">
+                    <div>{b.invoiceDate || 'Recent'}</div>
+                    <div className="text-slate-300 font-semibold">
+                      {b.invoiceNumber?.replace('TPS/', '') || b.invoiceNumber}
+                    </div>
+                  </div>
+
+                  {/* Total Net Payable */}
+                  <div className="text-right text-lg sm:text-xl font-bold font-mono text-[#F2EFE9] min-w-[110px]">
+                    {money(b.netPayable)}
+                  </div>
+
+                  {/* Status Pill Badge */}
+                  <div className="min-w-[100px] text-center">
+                    <span
+                      className="inline-block px-3.5 py-1 rounded-full text-xs sm:text-sm font-bold"
+                      style={{ color: cfg.fg, backgroundColor: cfg.bg }}
+                    >
+                      {cfg.label}
+                    </span>
+                  </div>
+
+                  {/* Action Pill Button */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenInvoice(b);
+                      }}
+                      className="h-10 sm:h-11 px-5 rounded-xl bg-[#20262E] hover:bg-[#F2A516] hover:text-[#1F1A14] text-[#F2EFE9] text-sm font-semibold border border-[#7A7568] flex items-center gap-1.5 transition-all"
+                    >
+                      <Eye className="w-4 h-4" />
+                      <span>View</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </section>
+
+      {/* ============================================================== */}
+      {/* 6. MODAL: WAITING TO BE PAID DRILL-DOWN BREAKDOWN              */}
+      {/* ============================================================== */}
+      {isPendingModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pending-modal-title"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-fadeIn"
+          onClick={() => setIsPendingModalOpen(false)}
+        >
+          <div
+            className="bg-[#181C22] border border-[#2A3039] rounded-[24px] max-w-4xl w-full p-6 sm:p-8 space-y-6 shadow-2xl relative my-8 max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-[#2A3039] pb-5 shrink-0">
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-[#2A2210] border border-[#5C4513] text-[#FFC857] flex items-center justify-center shrink-0">
+                  <Clock className="w-6 h-6 stroke-[2.2]" />
+                </div>
+                <div>
+                  <h3
+                    id="pending-modal-title"
+                    className="text-xl sm:text-2xl font-bold text-[#F2EFE9] tracking-tight flex items-center gap-2"
+                  >
+                    <span>Waiting to be paid</span>
+                    <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#2A2210] text-[#FFC857] border border-[#5C4513]">
+                      {pendingInvoices.length} {pendingInvoices.length === 1 ? 'bill' : 'bills'}
+                    </span>
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#A8A294] mt-0.5">
+                    Detailed breakdown of invoices awaiting settlement for{' '}
+                    <span className="text-white font-medium">
+                      {selectedPeriod === DASHBOARD_PERIODS.THIS_FY ? currentFyLabel : (PERIOD_LABELS[selectedPeriod] || metrics.periodLabel)}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsPendingModalOpen(false)}
+                aria-label="Close"
+                className="p-2 rounded-xl text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E] border border-transparent hover:border-[#2A3039] transition-all"
+                title="Close breakdown (Esc)"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Quick Metrics Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#12161B] border border-[#2A3039] rounded-2xl p-4 shrink-0 text-sm">
+              <div>
+                <div className="text-xs text-[#A8A294]">Total Outstanding Balance</div>
+                <div className="text-2xl font-extrabold font-mono text-[#FFC857] mt-0.5">
+                  {money(waiting)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#A8A294]">Pending Customers</div>
+                <div className="text-2xl font-extrabold font-mono text-[#F2EFE9] mt-0.5">
+                  {pendingCustomersCount} {pendingCustomersCount === 1 ? 'Customer' : 'Customers'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#A8A294]">Active Reporting Period</div>
+                <div className="text-base font-bold text-white mt-1">
+                  {selectedPeriod === DASHBOARD_PERIODS.THIS_FY ? currentFyLabel : (PERIOD_LABELS[selectedPeriod] || metrics.periodLabel)}
+                </div>
+              </div>
+            </div>
+
+            {/* Invoices List / Table */}
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+              {pendingInvoices.length === 0 ? (
+                <div className="border-2 border-dashed border-[#2A3039] rounded-2xl p-10 text-center text-[#A8A294] space-y-2">
+                  <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-[#6EE7A0] flex items-center justify-center mx-auto text-xl font-bold">
+                    ✓
+                  </div>
+                  <div className="text-base font-bold text-white">
+                    No pending bills waiting for payment
+                  </div>
+                  <p className="text-xs max-w-md mx-auto">
+                    All customer accounts are settled for {selectedPeriod === DASHBOARD_PERIODS.THIS_FY ? currentFyLabel : (PERIOD_LABELS[selectedPeriod] || metrics.periodLabel)}.
+                  </p>
+                </div>
+              ) : (
+                pendingInvoices.map((inv) => {
+                  const itemsSummary = (inv.items || [])
+                    .map((it) => it.name)
+                    .filter(Boolean)
+                    .join(' + ') || 'General sales items';
+
+                  return (
+                    <div
+                      key={inv.id || inv.invoiceNumber}
+                      className="bg-[#12161B] border border-[#2A3039] hover:border-[#7A7568] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 transition-colors"
+                    >
+                      {/* Customer & Items */}
+                      <div className="flex-1 min-w-[220px]">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base sm:text-lg font-bold text-[#F2EFE9]">
+                            {inv.customer?.name || 'Walk-in Customer'}
+                          </span>
+                          {inv.customer?.phone && (
+                            <span className="text-xs text-[#A8A294] font-mono">
+                              ({inv.customer.phone})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs sm:text-sm text-[#A8A294] truncate max-w-md mt-0.5">
+                          {itemsSummary}
+                        </div>
+                      </div>
+
+                      {/* Date & Bill No */}
+                      <div className="text-xs sm:text-sm text-[#A8A294] font-mono min-w-[130px]">
+                        <div>Issued: {inv.invoiceDate || 'Recent'}</div>
+                        <div className="text-slate-300 font-semibold">
+                          {inv.invoiceNumber}
+                        </div>
+                      </div>
+
+                      {/* Amount */}
+                      <div className="text-right text-lg sm:text-xl font-bold font-mono text-[#FFC857] min-w-[110px]">
+                        {money(inv.netPayable)}
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => handleSendReminder(e, inv)}
+                          className="h-10 px-3.5 rounded-xl bg-[#20262E] hover:bg-[#3A2D0C] text-[#FFC857] text-xs sm:text-sm font-semibold border border-[#5C4513] flex items-center gap-1.5 transition-all shadow-sm"
+                          title="Send payment reminder via WhatsApp"
+                        >
+                          <MessageSquare className="w-4 h-4 text-emerald-400" />
+                          <span>Remind</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPendingModalOpen(false);
+                            onOpenInvoice(inv);
+                          }}
+                          className="h-10 px-4 rounded-xl bg-[#20262E] hover:bg-[#F2A516] hover:text-[#1F1A14] text-[#F2EFE9] text-xs sm:text-sm font-semibold border border-[#7A7568] flex items-center gap-1.5 transition-all shadow-sm"
+                          title="Open invoice in Tax Bill Studio"
+                        >
+                          <Eye className="w-4 h-4" />
+                          <span>View</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#2A3039] shrink-0">
+              <div className="text-xs text-[#A8A294]">
+                Showing pending bills matching current filter criteria.
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPendingModalOpen(false);
+                    onViewAllInvoices?.();
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#20262E] hover:bg-[#2A3039] text-[#F2EFE9] text-xs sm:text-sm font-semibold border border-[#7A7568] transition-all"
+                >
+                  View All Invoices Ledger →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPendingModalOpen(false)}
+                  className="px-5 py-2.5 rounded-xl bg-[#F2A516] hover:bg-[#F5C451] text-[#1F1A14] text-xs sm:text-sm font-extrabold transition-all"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

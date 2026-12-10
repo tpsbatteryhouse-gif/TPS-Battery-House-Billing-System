@@ -5,6 +5,8 @@ import {
   TRANSACTION_TYPES,
 } from '../utils/categories';
 import { calculateInvoiceTotals, validateInvoiceBeforePrint } from '../utils/gstCalculations';
+import { getInvoiceLifecycle } from '../utils/draftState';
+import { canUserEditIssuedInvoice } from '../utils/permissions';
 import { generateId } from '../utils/idGenerator';
 import { INVOICE_STATUSES } from '../data/mockData';
 import CatalogItemPickerModal from './CatalogItemPickerModal';
@@ -24,7 +26,10 @@ export default function InvoiceForm({
   catalog = [],
   customers = [],
   business,
+  member = null,
+  persistedInvoices = [],
   onSave,
+  onSaveDraft,
   onReset,
   onLoadSample,
   onBackToDashboard,
@@ -46,6 +51,12 @@ export default function InvoiceForm({
   // Authoritative GST and Totals computation
   const totals = calculateInvoiceTotals(invoice, business?.stateCode || '32');
   const isInterstate = totals.isInterstate;
+
+  // Lifecycle & RBAC check for persisted issued invoices
+  const lifecycle = getInvoiceLifecycle(invoice, persistedInvoices);
+  const isPersistedIssued = lifecycle === 'issued_pending' || lifecycle === 'issued_final';
+  const editPermission = isPersistedIssued ? canUserEditIssuedInvoice(member, invoice) : { allowed: true };
+  const isEditLocked = isPersistedIssued && !editPermission.allowed;
 
   // Safe nested state updater supporting single key-path or atomic multi-field updates
   const updateField = (pathOrUpdates, value) => {
@@ -126,8 +137,8 @@ export default function InvoiceForm({
         qty: 1,
         unit: preset.unit || catCfg.defaultUnit || 'Nos',
         rate: preset.price || preset.sellingPrice || 0,
-        isTaxInclusive: preset.isTaxInclusive !== undefined ? preset.isTaxInclusive : true,
-        gstRate: preset.gstRate || catCfg.defaultGstRate || 28,
+        isTaxInclusive: preset.isTaxInclusive !== undefined ? Boolean(preset.isTaxInclusive) : false,
+        gstRate: preset.gstRate !== undefined && preset.gstRate !== null && preset.gstRate !== '' ? Number(preset.gstRate) : (catCfg.defaultGstRate ?? 28),
         discount: 0,
       };
 
@@ -155,8 +166,8 @@ export default function InvoiceForm({
       qty: 1,
       unit: catCfg.defaultUnit || 'Nos',
       rate: 0,
-      isTaxInclusive: true,
-      gstRate: catCfg.defaultGstRate || 28,
+      isTaxInclusive: false,
+      gstRate: catCfg.defaultGstRate ?? 28,
       discount: 0,
     };
 
@@ -240,14 +251,20 @@ export default function InvoiceForm({
 
   // Save as Draft
   const handleSaveDraft = async () => {
-    if (!onSave) return false;
+    if (isEditLocked) return false;
     if (!invoice?.items || invoice.items.length === 0) {
       setValidationErrors(['Please add at least one product or service before saving as draft.']);
       return false;
     }
     setIsSaving(true);
     try {
-      return await onSave(INVOICE_STATUSES.DRAFT);
+      if (typeof onSaveDraft === 'function') {
+        return await onSaveDraft();
+      }
+      if (typeof onSave === 'function') {
+        return await onSave(INVOICE_STATUSES.DRAFT);
+      }
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -255,6 +272,7 @@ export default function InvoiceForm({
 
   // Save Final / Issue Bill
   const handleSaveInvoice = async () => {
+    if (isEditLocked) return false;
     if (!onSave) return false;
     if (!runValidation()) return false;
     setIsSaving(true);
@@ -291,9 +309,18 @@ export default function InvoiceForm({
       />
 
       {/* Main Two-Column Layout matching Simple New Bill – New Bill.html */}
+      {isEditLocked && (
+        <div
+          role="alert"
+          className="mb-5 bg-[#3A2D0C] border border-[#5C4513] rounded-xl px-4 py-3 text-amber-200 text-sm font-medium"
+        >
+          {editPermission.reason || 'This issued invoice is read-only for your role.'}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Side: Steps 1, 2, 3 and Extra details */}
-        <div className="lg:col-span-7 xl:col-span-8 space-y-6 min-w-0">
+        <fieldset disabled={isEditLocked} className="lg:col-span-7 xl:col-span-8 space-y-6 min-w-0 border-0 p-0 m-0 disabled:opacity-75">
           {/* Step 1: Who is buying? */}
           <CustomerDetailsSection
             customer={invoice.customer}
@@ -332,7 +359,7 @@ export default function InvoiceForm({
             invoice={invoice}
             onUpdateField={updateField}
           />
-        </div>
+        </fieldset>
 
         {/* Right Side: Sticky Bill Total Sidebar */}
         <div className="lg:col-span-5 xl:col-span-4 sticky top-6">
@@ -349,6 +376,8 @@ export default function InvoiceForm({
             isPrinting={isPrinting}
             isPdfGenerating={isPdfGenerating}
             isSaving={isSaving}
+            isSaveDisabled={isEditLocked}
+            saveDisabledReason={editPermission.reason || ''}
           />
         </div>
       </div>

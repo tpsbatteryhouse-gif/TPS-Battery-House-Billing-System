@@ -18,7 +18,7 @@ import {
   limit,
   runTransaction,
 } from 'firebase/firestore';
-import { db } from '../firebase.js';
+import { db, auth } from '../firebase.js';
 import { DEFAULT_BUSINESS_ID } from '../../context/authConstants.js';
 import { ROLES, ACCOUNT_STATUS } from '../../utils/permissions.js';
 
@@ -424,8 +424,7 @@ export async function removeStaffMember(
   // 1. Authoritative Cloud Function invocation
   try {
     const { getFunctions, httpsCallable } = await import('firebase/functions');
-    const { app } = await import('../firebase.js');
-    const functions = getFunctions(app);
+    const functions = getFunctions(auth?.app);
     const removeFn = httpsCallable(functions, 'removeStaffMemberCallable');
     const response = await removeFn({ businessId, targetUid: uid, notes });
     if (response?.data?.success) {

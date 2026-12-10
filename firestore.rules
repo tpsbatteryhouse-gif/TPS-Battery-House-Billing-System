@@ -12,18 +12,18 @@ rules_version = '2';
 //   - Administrator (admin):
 //       * Full access across all collections (members, invoices, products, customers, settings).
 //       * Exclusively authorized to manage staff memberships (create, update, delete).
-//       * Exclusively authorized to delete invoices and modify business settings.
-//       * Authorized to update any invoice, including finalized/paid invoices.
+//       * Exclusively authorized to delete Draft invoices and modify business settings.
+//       * Authorized to update any invoice, including finalized/paid invoices (or cancel them).
 //       * Cannot self-escalate or delete own membership record.
 //   - Store Manager (manager):
 //       * Authorized to create and read all invoices.
-//       * Authorized to update invoices UNLESS already marked 'Paid' (finalized).
+//       * Authorized to update ONLY their own invoices when status is Draft, Pending, or Overdue.
 //       * Cannot delete invoices (strictly admin-only).
-//       * Authorized to manage product catalog and customer directory.
+//       * Read-only access to product catalog and customer directory.
 //       * Cannot manage staff memberships or store/bank configuration.
 //   - Cashier / Counter Operator (cashier):
 //       * Authorized to create new customer invoices and read existing invoices.
-//       * STRICTLY DENIED from updating or deleting any invoices.
+//       * Authorized to update ONLY their own Draft invoices (cannot update issued invoices or delete any invoices).
 //       * Read-only access to product catalog and customer directory.
 //       * Cannot modify products, customers, staff, or settings.
 //   - Unapproved / Disabled / Visitor:
@@ -160,7 +160,7 @@ service cloud.firestore {
     }
 
     // Staff Administrative Audit Log Validator
-    function isValidStaffAuditLog(data, logId) {
+    function isValidStaffAuditLog(data, logId, businessId) {
       return data.size() <= 15 &&
         data.keys().hasAll(['id', 'targetUid', 'targetEmail', 'action', 'actorUid', 'actorEmail', 'timestamp', 'businessId']) &&
         data.keys().hasOnly([
@@ -183,6 +183,7 @@ service cloud.firestore {
         isValidEmail(data.actorEmail) &&
         (data.timestamp is timestamp || (data.timestamp is string && data.timestamp.matches('^20[2-9][0-9]-.*'))) &&
         data.businessId is string &&
+        data.businessId == businessId &&
         isValidOptionalString(data, 'targetName', 0, 100) &&
         isValidOptionalString(data, 'notes', 0, 500);
     }
@@ -200,6 +201,14 @@ service cloud.firestore {
         data.keys().hasAll([
           'id', 'invoiceNumber', 'invoiceDate', 'dueDate',
           'paymentStatus', 'paymentMode', 'customer', 'items', 'netPayable'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'invoiceNumber', 'transactionType', 'invoiceDate', 'dueDate',
+          'paymentStatus', 'paymentMode', 'placeOfSupply', 'reverseCharge',
+          'poNumber', 'ewayBillNo', 'irn',
+          'customer', 'items', 'scrapExchange', 'additionalDiscount',
+          'roundOffManual', 'netPayable', 'notes', 'createdAt', 'savedAt',
+          'createdBy', 'updatedAt', 'updatedBy', 'financialYear', 'businessSnapshot'
         ]) &&
         data.id is string &&
         data.id == invoiceId &&
@@ -259,10 +268,13 @@ service cloud.firestore {
     // Invoice Immutable Fields Validator
     function areImmutableInvoiceFieldsUnchanged() {
       return request.resource.data.id == resource.data.id &&
-        request.resource.data.invoiceNumber == resource.data.invoiceNumber &&
+        (
+          request.resource.data.invoiceNumber == resource.data.invoiceNumber ||
+          (resource.data.paymentStatus == 'Draft' && request.resource.data.paymentStatus in ['Pending', 'Paid'])
+        ) &&
         (!('financialYear' in resource.data) || request.resource.data.financialYear == resource.data.financialYear) &&
         (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
-        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy) &&
+        request.resource.data.createdBy == resource.data.createdBy &&
         (!('businessSnapshot' in resource.data) ||
          (('businessSnapshot' in request.resource.data) &&
           request.resource.data.businessSnapshot == resource.data.businessSnapshot));
@@ -516,6 +528,59 @@ service cloud.firestore {
         getReservationDocId(data.invoiceNumber) == reservationId;
     }
 
+    // Validate atomic sequential counter increment and uniqueness reservation for invoice issuance
+    function isValidSequentialIssuance(businessId, invoiceId) {
+      return ('financialYear' in request.resource.data &&
+              isValidFinancialYearForDate(request.resource.data.invoiceDate, request.resource.data.financialYear) &&
+              exists(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear))) &&
+             (
+               !exists(/databases/$(database)/documents/businesses/$(businessId)/counters/migration_status) ||
+               get(/databases/$(database)/documents/businesses/$(businessId)/counters/migration_status).data.status != 'in_progress'
+             ) &&
+             (
+               existsAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)) &&
+               ('lastInvoiceId' in getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data) &&
+               (getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data.lastInvoiceId == invoiceId) &&
+               ('lastInvoiceNumber' in getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data) &&
+               (getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data.lastInvoiceNumber == request.resource.data.invoiceNumber)
+             ) &&
+             existsAfter(/databases/$(database)/documents/businesses/$(businessId)/invoice_numbers/$(getReservationDocId(request.resource.data.invoiceNumber)));
+    }
+
+    // Invoice Update Permission & State Transition Evaluator
+    // Consolidated to avoid CEL AST expression limit (1000 expressions)
+    function canUpdateInvoice(businessId, invoiceId) {
+      let role = getMemberDoc(businessId).data.role;
+      return resource.data.paymentStatus == 'Draft'
+        ? (
+            (role == 'admin' || (role in ['manager', 'cashier'] && ('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)) &&
+            (
+              request.resource.data.paymentStatus == 'Draft' ||
+              (request.resource.data.paymentStatus in ['Pending', 'Paid'] && isValidSequentialIssuance(businessId, invoiceId))
+            )
+          )
+        : (
+            request.resource.data.paymentStatus != 'Draft' &&
+            role in ['admin', 'manager'] &&
+            (
+              role == 'admin' ||
+              (
+                ('createdBy' in resource.data) &&
+                resource.data.createdBy == request.auth.uid &&
+                resource.data.paymentStatus in ['Pending', 'Overdue'] &&
+                (
+                  !(resource.data.paymentStatus in ['Pending', 'Overdue']) ||
+                  !(request.resource.data.paymentStatus in ['Paid', 'Cancelled']) ||
+                  (
+                    request.resource.data.netPayable == resource.data.netPayable &&
+                    request.resource.data.items == resource.data.items
+                  )
+                )
+              )
+            )
+          );
+    }
+
     // ===============================================================
     // Section 3: Scoped Security Rules: /businesses/{businessId}
     // ===============================================================
@@ -578,15 +643,9 @@ service cloud.firestore {
         // 3. Permanent normal billing invoices (Admin, Manager, Cashier) must be atomically linked
         //    to a matching counter increment and a uniqueness reservation in the same transaction.
         allow create: if isActiveMember(businessId) &&
-                         request.resource.data.keys().hasOnly([
-                           'id', 'invoiceNumber', 'transactionType', 'invoiceDate', 'dueDate',
-                           'paymentStatus', 'paymentMode', 'placeOfSupply', 'reverseCharge',
-                           'poNumber', 'ewayBillNo', 'irn',
-                           'customer', 'items', 'scrapExchange', 'additionalDiscount',
-                           'roundOffManual', 'netPayable', 'notes', 'createdAt', 'savedAt',
-                           'createdBy', 'updatedAt', 'updatedBy', 'financialYear', 'businessSnapshot'
-                         ]) &&
                          isValidInvoice(request.resource.data, invoiceId) &&
+                         ('createdBy' in request.resource.data) &&
+                         request.resource.data.createdBy == request.auth.uid &&
                          (
                            // Draft invoices are exempt from counter and uniqueness reservations
                            request.resource.data.paymentStatus == 'Draft' ||
@@ -607,56 +666,35 @@ service cloud.firestore {
                            // - Counter document must exist and migration must not be active
                            // - Counter increment and invoice must match bi-directionally
                            // - Uniqueness reservation must be created in the same transaction
-                           (
-                             ('financialYear' in request.resource.data &&
-                              isValidFinancialYearForDate(request.resource.data.invoiceDate, request.resource.data.financialYear) &&
-                              exists(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear))) &&
-                             (
-                               !exists(/databases/$(database)/documents/businesses/$(businessId)/counters/migration_status) ||
-                               get(/databases/$(database)/documents/businesses/$(businessId)/counters/migration_status).data.status != 'in_progress'
-                             ) &&
-                             (
-                               existsAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)) &&
-                               ('lastInvoiceId' in getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data) &&
-                               (getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data.lastInvoiceId == invoiceId) &&
-                               ('lastInvoiceNumber' in getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data) &&
-                               (getAfter(/databases/$(database)/documents/businesses/$(businessId)/counters/$('invoices_' + request.resource.data.financialYear)).data.lastInvoiceNumber == request.resource.data.invoiceNumber)
-                             ) &&
-                             existsAfter(/databases/$(database)/documents/businesses/$(businessId)/invoice_numbers/$(getReservationDocId(request.resource.data.invoiceNumber)))
-                           )
+                           isValidSequentialIssuance(businessId, invoiceId)
                          );
 
         // Role-based Update Permissions:
-        // - Admin: can update any valid invoice (retains authorized correction rights).
-        // - Manager:
-        //     1. CANNOT modify invoices whose existing paymentStatus is 'Paid' or 'Cancelled'.
-        //     2. When transitioning an issued invoice ('Pending') into a finalized state ('Paid' or 'Cancelled'),
-        //        financial details (netPayable and items) CANNOT be modified simultaneously.
-        // - Cashier: STRICTLY DENIED from updating any invoice.
-        // - In all cases, immutable fields (id, invoiceNumber, createdAt, createdBy) cannot change.
+        // 1. Draft Invoices (resource.data.paymentStatus == 'Draft'):
+        //    - Updating draft to remain 'Draft': Admin, Manager, and Cashier (for own draft: createdBy == auth.uid)
+        //    - Issuing draft to 'Pending' or 'Paid': Admin, Manager, and Cashier (for own draft)
+        //      MUST satisfy exact same counter increment & reservation creation as normal billing.
+        // 2. Already-Issued Invoices (resource.data.paymentStatus != 'Draft'):
+        //    - Admin: can update any valid issued invoice (retains authorized correction rights).
+        //    - Manager:
+        //        * CANNOT modify invoices whose existing paymentStatus is 'Paid' or 'Cancelled'.
+        //        * When transitioning an issued invoice ('Pending') into a finalized state ('Paid' or 'Cancelled'),
+        //          financial details (netPayable and items) CANNOT be modified simultaneously.
+        //    - Cashier: STRICTLY DENIED from updating any already-issued invoice.
+        // 3. Immutability:
+        //    - id, createdAt, createdBy, and businessSnapshot are strictly immutable forever.
+        //    - invoiceNumber is allowed to change ONLY when transitioning from Draft to Issued ('Pending' or 'Paid').
+        //    - Once issued, invoiceNumber and financialYear are permanently immutable.
         allow update: if isActiveMember(businessId) &&
-                         (getMemberDoc(businessId).data.role in ['admin', 'manager']) &&
                          isValidInvoice(request.resource.data, invoiceId) &&
                          areImmutableInvoiceFieldsUnchanged() &&
-                         (
-                           getMemberDoc(businessId).data.role == 'admin' ||
-                           (
-                             !(resource.data.paymentStatus in ['Paid', 'Cancelled']) &&
-                             (
-                               resource.data.paymentStatus != 'Pending' ||
-                               !(request.resource.data.paymentStatus in ['Paid', 'Cancelled']) ||
-                               (
-                                 request.resource.data.netPayable == resource.data.netPayable &&
-                                 request.resource.data.items == resource.data.items
-                               )
-                             )
-                           )
-                         );
+                         canUpdateInvoice(businessId, invoiceId);
 
         // Delete Permissions:
-        // Only active administrators can permanently delete invoice records.
+        // Only active administrators can permanently delete Draft invoice records.
+        // Finalized/issued invoices cannot be deleted (use update to mark 'Cancelled').
         // Managers and Cashiers are strictly denied.
-        allow delete: if isAdmin(businessId);
+        allow delete: if isAdmin(businessId) && resource.data.paymentStatus == 'Draft';
       }
 
       // -------------------------------------------------------------
@@ -666,16 +704,16 @@ service cloud.firestore {
         // Active members (Admin, Manager, Cashier) can read product catalog
         allow read: if isActiveMember(businessId);
 
-        // Administrators and Managers can manage product catalog entries
-        // Cashiers are strictly denied from creating, updating, or deleting products
-        allow create: if (isAdmin(businessId) || isManager(businessId)) &&
+        // Only administrators can manage product catalog entries
+        // Managers and Cashiers have read-only access
+        allow create: if isAdmin(businessId) &&
                          isValidProduct(request.resource.data, productId);
 
-        allow update: if (isAdmin(businessId) || isManager(businessId)) &&
+        allow update: if isAdmin(businessId) &&
                          isValidProduct(request.resource.data, productId) &&
                          areImmutableProductFieldsUnchanged();
 
-        allow delete: if isAdmin(businessId) || isManager(businessId);
+        allow delete: if isAdmin(businessId);
       }
 
       // -------------------------------------------------------------
@@ -685,16 +723,16 @@ service cloud.firestore {
         // Active members can read customer records
         allow read: if isActiveMember(businessId);
 
-        // Administrators and Managers can manage customer directory
-        // Cashiers have read-only access
-        allow create: if (isAdmin(businessId) || isManager(businessId)) &&
+        // Only administrators can manage customer directory
+        // Managers and Cashiers have read-only access
+        allow create: if isAdmin(businessId) &&
                          isValidCustomer(request.resource.data, customerId);
 
-        allow update: if (isAdmin(businessId) || isManager(businessId)) &&
+        allow update: if isAdmin(businessId) &&
                          isValidCustomer(request.resource.data, customerId) &&
                          areImmutableCustomerFieldsUnchanged();
 
-        allow delete: if isAdmin(businessId) || isManager(businessId);
+        allow delete: if isAdmin(businessId);
       }
 
       // -------------------------------------------------------------
@@ -814,8 +852,10 @@ service cloud.firestore {
         allow create: if isActiveMember(businessId) &&
                          !exists(/databases/$(database)/documents/businesses/$(businessId)/invoice_numbers/$(safeNumber)) &&
                          isValidInvoiceReservation(request.resource.data, safeNumber) &&
+                         request.resource.data.createdBy == request.auth.uid &&
                          existsAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)) &&
-                         getAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)).data.invoiceNumber == request.resource.data.invoiceNumber;
+                         getAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)).data.invoiceNumber == request.resource.data.invoiceNumber &&
+                         getAfter(/databases/$(database)/documents/businesses/$(businessId)/invoices/$(request.resource.data.invoiceId)).data.paymentStatus != 'Draft';
 
         // PERMANENT: Reservations can NEVER be updated or deleted under any circumstances (even by Admin!)
         // This guarantees that even if an invoice is deleted, its invoice number can NEVER be reused.
@@ -863,7 +903,7 @@ service cloud.firestore {
         // 2. actorEmail matches request.auth.token.email if present (cannot forge actorEmail)
         // 3. Standalone fabrication prevented: audit log must match corresponding member/registration state
         allow create: if isAdmin(businessId) &&
-                         isValidStaffAuditLog(request.resource.data, logId) &&
+                         isValidStaffAuditLog(request.resource.data, logId, businessId) &&
                          request.resource.data.actorUid == request.auth.uid &&
                          (!('email' in request.auth.token) || request.resource.data.actorEmail == request.auth.token.email) &&
                          (

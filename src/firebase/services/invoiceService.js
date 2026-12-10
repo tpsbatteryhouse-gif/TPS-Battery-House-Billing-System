@@ -176,9 +176,10 @@ export function sanitizeInvoiceForFirestore(rawInvoice, user = null, isUpdate = 
 
   // Strict financial consistency verification:
   // Verifies that calculations, deductions, and tax totals are coherent
+  const businessStateCode = rawInvoice.businessSnapshot?.stateCode || '32';
   const consistency = verifyInvoiceFinancialConsistency(
     { ...rawInvoice, customer, items: normalizedItems },
-    customer.stateCode || '32'
+    businessStateCode
   );
   if (!consistency.isValid) {
     throw new Error(`Financial consistency check failed: ${consistency.error}`);
@@ -383,6 +384,98 @@ export async function initializeInvoiceCounter(
 }
 
 /**
+ * Dedicated Draft Persistence Service.
+ * Saves or updates an invoice in 'Draft' state.
+ *
+ * Rules:
+ * - Does NOT consume or require the financial-year counter document.
+ * - Does NOT create an issued-invoice number reservation.
+ * - Assigns or preserves a DRAFT- prefix identifier.
+ * - Preserves existing draft document ID to prevent duplicates on repeated clicks.
+ * - Stores paymentStatus: 'Draft'.
+ */
+export async function saveInvoiceDraft(
+  businessId = DEFAULT_BUSINESS_ID,
+  draftData,
+  user = null,
+  options = {}
+) {
+  const firestoreDb = options?.dbInstance || db;
+  const invoiceId = draftData.id || `inv_draft_${Date.now()}`;
+  const invoiceDocRef = doc(firestoreDb, 'businesses', businessId, 'invoices', invoiceId);
+
+  // Check if draft already exists in Firestore to handle update vs create audit fields
+  let isExistingDoc = false;
+  let existingCreatedAt = null;
+  let existingCreatedBy = null;
+  let existingInvoiceNumber = null;
+  let existingBusinessSnapshot = null;
+  try {
+    const existingSnap = await getDoc(invoiceDocRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data() || {};
+      isExistingDoc = true;
+      existingCreatedAt = existingData.createdAt;
+      existingCreatedBy = existingData.createdBy;
+      existingInvoiceNumber = existingData.invoiceNumber;
+      existingBusinessSnapshot = existingData.businessSnapshot;
+    }
+  } catch {
+    isExistingDoc = false;
+  }
+
+  // Preserve existing DRAFT number, or generate a fresh DRAFT- number
+  const draftNumber = (draftData.invoiceNumber && draftData.invoiceNumber.startsWith('DRAFT'))
+    ? draftData.invoiceNumber
+    : (existingInvoiceNumber || `DRAFT-${Date.now().toString().slice(-6)}`);
+
+  const invoiceDate = draftData.invoiceDate || new Date().toISOString().split('T')[0];
+  const fy = draftData.financialYear || getFinancialYear(invoiceDate);
+
+  const snapshot = draftData.businessSnapshot ||
+    existingBusinessSnapshot ||
+    (options?.business ? createBusinessSnapshot(options.business) : createBusinessSnapshot(DEFAULT_BUSINESS_SETTINGS));
+
+  // Fallback for draft customer if not yet entered
+  const customer = {
+    ...(draftData.customer || {}),
+    name: (draftData.customer?.name || '').trim() || 'Draft Customer',
+  };
+
+  const sanitized = sanitizeInvoiceForFirestore(
+    {
+      ...draftData,
+      id: invoiceId,
+      invoiceNumber: draftNumber,
+      paymentStatus: 'Draft',
+      financialYear: fy,
+      customer,
+      businessSnapshot: snapshot,
+      createdAt: existingCreatedAt || draftData.createdAt,
+      createdBy: existingCreatedBy || draftData.createdBy,
+    },
+    user,
+    isExistingDoc
+  );
+
+  try {
+    await setDoc(invoiceDocRef, sanitized, { merge: true });
+    return sanitized;
+  } catch (writeErr) {
+    console.error('[InvoiceService] Failed to persist draft document:', {
+      errorCode: writeErr?.code,
+      errorMessage: writeErr?.message,
+      operation: isExistingDoc ? 'updateDraft' : 'createDraft',
+      documentId: invoiceId,
+      path: `businesses/${businessId}/invoices/${invoiceId}`,
+      userId: user?.uid || null,
+      userRole: user?.role || null,
+    });
+    throw writeErr;
+  }
+}
+
+/**
  * Creates an invoice atomically with a sequential counter to prevent number collisions.
  * Uses Firestore transaction to guarantee that two cashiers never get the same number.
  *
@@ -399,6 +492,12 @@ export async function createInvoiceWithCounter(
   options = { prefix: 'TPS' }
 ) {
   const firestoreDb = options?.dbInstance || db;
+
+  // 1. If it's a Draft, save via dedicated draft service without consuming counter sequence
+  if (invoiceData.paymentStatus === 'Draft') {
+    return await saveInvoiceDraft(businessId, invoiceData, user, options);
+  }
+
   const invoiceDate = invoiceData.invoiceDate || new Date().toISOString().split('T')[0];
   const fy = invoiceData.financialYear || getFinancialYear(invoiceDate);
   const prefix = getInvoicePrefix(options.prefix || 'TPS', invoiceDate);
@@ -406,39 +505,6 @@ export async function createInvoiceWithCounter(
   const counterId = `invoices_${fy}`;
   const counterRef = doc(firestoreDb, 'businesses', businessId, 'counters', counterId);
   const legacyCounterRef = doc(firestoreDb, 'businesses', businessId, 'counters', 'invoices');
-
-  const isDraft = invoiceData.paymentStatus === 'Draft';
-  const hasExistingPermanentNum = invoiceData.invoiceNumber &&
-    !invoiceData.invoiceNumber.startsWith('DRAFT') &&
-    !invoiceData.invoiceNumber.endsWith('/000') &&
-    invoiceData.invoiceNumber.includes('/');
-
-  // 1. If it's a Draft and does NOT have a permanent historical number, do NOT consume counter sequence
-  if (isDraft && !hasExistingPermanentNum) {
-    const draftNumber = invoiceData.invoiceNumber && invoiceData.invoiceNumber.startsWith('DRAFT')
-      ? invoiceData.invoiceNumber
-      : `DRAFT-${Date.now().toString().slice(-6)}`;
-
-    const invoiceId = invoiceData.id || `inv_draft_${Date.now()}`;
-    const invoiceDocRef = doc(firestoreDb, 'businesses', businessId, 'invoices', invoiceId);
-
-    const snapshot = invoiceData.businessSnapshot ||
-      (options?.business ? createBusinessSnapshot(options.business) : createBusinessSnapshot(DEFAULT_BUSINESS_SETTINGS));
-
-    const sanitized = sanitizeInvoiceForFirestore(
-      {
-        ...invoiceData,
-        id: invoiceId,
-        invoiceNumber: draftNumber,
-        businessSnapshot: snapshot,
-      },
-      user,
-      false
-    );
-
-    await setDoc(invoiceDocRef, sanitized);
-    return sanitized;
-  }
 
   // Pre-flight check: ensure the counter exists before starting invoice creation transaction.
   // firestore.rules requires: exists(/businesses/{businessId}/counters/invoices_{fy})
@@ -478,30 +544,42 @@ export async function createInvoiceWithCounter(
         const currentSeq = Number(data.lastSeq) || 0;
         let nextSeq = currentSeq + 1;
 
-        // Determine final invoice number:
-        let finalInvNumber = invoiceData.invoiceNumber;
-        const isPlaceholder = !finalInvNumber ||
-          finalInvNumber.startsWith('DRAFT') ||
-          finalInvNumber.endsWith('/000') ||
-          !finalInvNumber.includes('/');
-
-        if (isPlaceholder) {
-          finalInvNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
-        } else {
-          // If user supplied an explicit invoice number, update counter to at least that number
-          const numMatch = finalInvNumber.match(/(\d+)$/);
-          if (numMatch) {
-            const parsedNum = parseInt(numMatch[1], 10);
-            if (!isNaN(parsedNum) && parsedNum >= nextSeq) {
-              nextSeq = parsedNum;
-            }
-          }
-        }
-
         const invoiceId = invoiceData.id || `inv_${Date.now()}_${String(nextSeq).padStart(3, '0')}`;
         const invoiceDocRef = doc(firestoreDb, 'businesses', businessId, 'invoices', invoiceId);
 
+        // Check if this invoice document already exists in Firestore (e.g. issuing a previously saved Draft)
+        const existingInvoiceSnap = await transaction.get(invoiceDocRef);
+        const isExistingDoc = existingInvoiceSnap.exists();
+        const existingCreatedAt = isExistingDoc ? existingInvoiceSnap.data()?.createdAt : null;
+        const existingCreatedBy = isExistingDoc ? existingInvoiceSnap.data()?.createdBy : null;
+        const existingBusinessSnapshot = isExistingDoc ? existingInvoiceSnap.data()?.businessSnapshot : null;
+
+        // Determine final invoice number:
+        // Always allocate a fresh atomic sequential number if invoiceNumber is a placeholder
+        // OR not yet reserved for this invoiceId (prevents concurrent cashier peek collisions).
+        const rawInvNumber = invoiceData.invoiceNumber;
+        const isPlaceholder = !rawInvNumber ||
+          rawInvNumber.startsWith('DRAFT') ||
+          rawInvNumber.endsWith('/000') ||
+          rawInvNumber.includes('---') ||
+          !rawInvNumber.includes('/');
+
+        let isReservedForThisInvoice = false;
+        if (!isPlaceholder) {
+          const candidateSafeNum = rawInvNumber.replace(/\//g, '_');
+          const candidateReservationRef = doc(firestoreDb, 'businesses', businessId, 'invoice_numbers', candidateSafeNum);
+          const candidateReservationSnap = await transaction.get(candidateReservationRef);
+          isReservedForThisInvoice =
+            candidateReservationSnap.exists() &&
+            candidateReservationSnap.data()?.invoiceId === invoiceId;
+        }
+
+        const finalInvNumber = (isPlaceholder || !isReservedForThisInvoice)
+          ? `${prefix}${String(nextSeq).padStart(3, '0')}`
+          : rawInvNumber;
+
         const snapshot = invoiceData.businessSnapshot ||
+          existingBusinessSnapshot ||
           (options?.business ? createBusinessSnapshot(options.business) : createBusinessSnapshot(DEFAULT_BUSINESS_SETTINGS));
 
         // Sanitize payload strictly according to firestore.rules
@@ -512,16 +590,18 @@ export async function createInvoiceWithCounter(
             invoiceNumber: finalInvNumber,
             financialYear: fy,
             businessSnapshot: snapshot,
+            createdAt: existingCreatedAt || invoiceData.createdAt,
+            createdBy: existingCreatedBy || invoiceData.createdBy,
           },
           user,
-          false
+          isExistingDoc
         );
 
         // Uniqueness reservation reference and check
         const safeNum = finalInvNumber.replace(/\//g, '_');
         const reservationRef = doc(firestoreDb, 'businesses', businessId, 'invoice_numbers', safeNum);
         const reservationSnap = await transaction.get(reservationRef);
-        if (reservationSnap.exists()) {
+        if (reservationSnap.exists() && reservationSnap.data()?.invoiceId !== invoiceId) {
           throw new Error(`Invoice number "${finalInvNumber}" is already in use and cannot be duplicated.`);
         }
 
@@ -553,7 +633,7 @@ export async function createInvoiceWithCounter(
           transaction.set(legacyCounterRef, counterData, { merge: true });
         }
         transaction.set(reservationRef, reservationData);
-        transaction.set(invoiceDocRef, sanitized);
+        transaction.set(invoiceDocRef, sanitized, { merge: true });
 
         return sanitized;
       });
@@ -604,26 +684,40 @@ export async function updateInvoice(
       throw new Error('invoiceId is required for update.');
     }
 
+    const docRef = doc(dbInstance, 'businesses', businessId, 'invoices', invoiceId);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) {
+      throw new Error(`Invoice ${invoiceId} not found.`);
+    }
+    const existingData = snap.data() || {};
+
     // Enforce businessSnapshot immutability at service layer
-    if (updateData && 'businessSnapshot' in updateData) {
-      const docRef = doc(dbInstance, 'businesses', businessId, 'invoices', invoiceId);
-      const snap = await getDoc(docRef);
-      if (snap.exists() && snap.data().businessSnapshot) {
-        const existingSnapshot = snap.data().businessSnapshot;
-        const incomingSnapshot = updateData.businessSnapshot;
-        if (JSON.stringify(existingSnapshot) !== JSON.stringify(incomingSnapshot)) {
-          throw new Error('Historical businessSnapshot on an invoice is immutable and cannot be modified.');
-        }
+    if (updateData && 'businessSnapshot' in updateData && existingData.businessSnapshot) {
+      const existingSnapshot = existingData.businessSnapshot;
+      const incomingSnapshot = updateData.businessSnapshot;
+      if (JSON.stringify(existingSnapshot) !== JSON.stringify(incomingSnapshot)) {
+        throw new Error('Historical businessSnapshot on an invoice is immutable and cannot be modified.');
       }
     }
 
+    // Preserve authoritative immutable fields to strictly satisfy Firestore CEL rules:
+    // (id, invoiceNumber, financialYear, createdAt, createdBy, businessSnapshot)
+    const mergedUpdate = {
+      ...updateData,
+      id: invoiceId,
+      invoiceNumber: existingData.invoiceNumber || updateData.invoiceNumber,
+      financialYear: existingData.financialYear || updateData.financialYear,
+      createdAt: existingData.createdAt || updateData.createdAt,
+      createdBy: existingData.createdBy || updateData.createdBy,
+      businessSnapshot: existingData.businessSnapshot || updateData.businessSnapshot,
+    };
+
     const sanitized = sanitizeInvoiceForFirestore(
-      { ...updateData, id: invoiceId },
+      mergedUpdate,
       user,
       true
     );
 
-    const docRef = doc(dbInstance, 'businesses', businessId, 'invoices', invoiceId);
     await updateDoc(docRef, sanitized);
     return sanitized;
   } catch (error) {
@@ -656,48 +750,26 @@ export async function updateInvoicePaymentStatus(
 
   const existingData = snap.data();
   const isDraftNumber = existingData.invoiceNumber && existingData.invoiceNumber.startsWith('DRAFT');
+  const isDraft = existingData.paymentStatus === 'Draft' || isDraftNumber;
 
-  // If transitioning from temporary DRAFT number to active status, allocate sequential number
-  if (isDraftNumber && newStatus !== 'Draft') {
-    const invoiceDate = existingData.invoiceDate || new Date().toISOString().split('T')[0];
-    const fy = getFinancialYear(invoiceDate);
-    const prefix = getInvoicePrefix('TPS', invoiceDate);
-    const counterRef = doc(db, 'businesses', businessId, 'counters', `invoices_${fy}`);
-    const legacyCounterRef = doc(db, 'businesses', businessId, 'counters', 'invoices');
-
-    return await runTransaction(db, async (transaction) => {
-      const counterSnap = await transaction.get(counterRef);
-      let nextSeq = 1;
-      if (counterSnap.exists()) {
-        nextSeq = (Number(counterSnap.data().lastSeq) || 0) + 1;
-      } else {
-        const legacySnap = await transaction.get(legacyCounterRef);
-        if (legacySnap.exists() && legacySnap.data().prefix === prefix) {
-          nextSeq = (Number(legacySnap.data().lastSeq) || 0) + 1;
-        }
-      }
-
-      const allocatedNumber = `${prefix}${String(nextSeq).padStart(3, '0')}`;
-      const counterData = {
-        lastSeq: nextSeq,
-        prefix,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user?.uid || 'system',
-      };
-
-      transaction.set(counterRef, counterData, { merge: true });
-      transaction.set(legacyCounterRef, counterData, { merge: true });
-
-      const updatePayload = {
+  // If transitioning from Draft to an issued status (Pending/Paid/etc.),
+  // atomically reserve sequential invoice number and invoice_numbers reservation via createInvoiceWithCounter.
+  if (isDraft && newStatus !== 'Draft') {
+    const issued = await createInvoiceWithCounter(
+      businessId,
+      {
+        ...existingData,
+        id: invoiceId,
         paymentStatus: newStatus,
-        invoiceNumber: allocatedNumber,
-        updatedAt: new Date().toISOString(),
-      };
-      if (user?.uid) updatePayload.updatedBy = user.uid;
-
-      transaction.update(docRef, updatePayload);
-      return { success: true, id: invoiceId, paymentStatus: newStatus, invoiceNumber: allocatedNumber };
-    });
+      },
+      user
+    );
+    return {
+      success: true,
+      id: invoiceId,
+      paymentStatus: issued.paymentStatus,
+      invoiceNumber: issued.invoiceNumber,
+    };
   }
 
   const updatePayload = {
@@ -713,14 +785,18 @@ export async function updateInvoicePaymentStatus(
 }
 
 /**
- * Permanently delete an invoice (Admin only)
+ * Permanently delete a Draft invoice (Admin only)
  */
-export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId) {
+export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId, dbInstance = db) {
   try {
     if (!invoiceId) {
       throw new Error('invoiceId is required for deletion.');
     }
-    const docRef = doc(db, 'businesses', businessId, 'invoices', invoiceId);
+    const docRef = doc(dbInstance, 'businesses', businessId, 'invoices', invoiceId);
+    const snap = await getDoc(docRef);
+    if (snap.exists() && snap.data()?.paymentStatus !== 'Draft') {
+      throw new Error('Only Draft invoices can be deleted. Issued invoices must be cancelled instead.');
+    }
     await deleteDoc(docRef);
     return { success: true, id: invoiceId };
   } catch (error) {
