@@ -12,6 +12,8 @@ import {
   Clock,
   XCircle,
 } from 'lucide-react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../../firebase/firebase';
 import { useAuth } from '../../context/useAuth';
 import { AUTH_STATUS, DEFAULT_BUSINESS_ID } from '../../context/authConstants';
 import {
@@ -30,21 +32,26 @@ export default function UnauthorizedPage({ business }) {
   const businessId = business?.id || DEFAULT_BUSINESS_ID;
   const isDisabled = authStatus === AUTH_STATUS.DISABLED;
 
-  // Load existing pending registration if present
+  // Subscribe to pending registration in real time so pending -> rejected updates immediately
   useEffect(() => {
-    let isMounted = true;
-    if (user?.uid && !isDisabled) {
-      getPendingRegistration(businessId, user.uid)
-        .then((req) => {
-          if (isMounted) setPendingReq(req);
-        })
-        .catch((err) => {
-          console.warn('[UnauthorizedPage] Error fetching pending registration:', err);
-        });
-    }
-    return () => {
-      isMounted = false;
-    };
+    if (!user?.uid || isDisabled) return;
+
+    const regRef = doc(db, 'businesses', businessId, 'pending_registrations', user.uid);
+    const unsubscribe = onSnapshot(
+      regRef,
+      (snap) => {
+        if (snap.exists()) {
+          setPendingReq({ id: snap.id, ...snap.data() });
+        } else {
+          setPendingReq(null);
+        }
+      },
+      (err) => {
+        console.warn('[UnauthorizedPage] Error subscribing to pending registration:', err);
+      }
+    );
+
+    return () => unsubscribe();
   }, [businessId, user?.uid, isDisabled]);
 
   const handleCopyUid = () => {

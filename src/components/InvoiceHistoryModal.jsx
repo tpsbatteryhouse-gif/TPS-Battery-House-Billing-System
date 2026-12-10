@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Search,
@@ -11,6 +11,7 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import { formatINR } from '../utils/numberToWords';
+import { useAuth } from '../context/useAuth';
 
 export default function InvoiceHistoryModal({
   isOpen,
@@ -21,6 +22,17 @@ export default function InvoiceHistoryModal({
   onClearHistory,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const authContext = useAuth();
+  const canDelete = Boolean(authContext?.permissions?.canDeleteInvoice);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -33,7 +45,12 @@ export default function InvoiceHistoryModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="invoice-history-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in"
+    >
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl text-slate-100 overflow-hidden">
         {/* Modal Header */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
@@ -42,7 +59,7 @@ export default function InvoiceHistoryModal({
               <FileText className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Invoice Records & History</h2>
+              <h2 id="invoice-history-modal-title" className="text-base font-bold text-white">Invoice Records & History</h2>
               <p className="text-xs text-slate-400">
                 {history.length} {history.length === 1 ? 'bill' : 'bills'} saved locally in this browser
               </p>
@@ -52,6 +69,7 @@ export default function InvoiceHistoryModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close invoice history"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />
@@ -66,12 +84,13 @@ export default function InvoiceHistoryModal({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Search invoice history"
               placeholder="Search by Invoice #, Customer Name, or Phone..."
               className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
             />
           </div>
 
-          {history.length > 0 && (
+          {canDelete && history.length > 0 && (
             <button
               type="button"
               onClick={onClearHistory}
@@ -159,14 +178,16 @@ export default function InvoiceHistoryModal({
                       <span>Load</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onDeleteInvoice(item.id || item.invoiceNumber)}
-                      className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
-                      title="Delete bill from records"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canDelete && item.paymentStatus === 'Draft' && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteInvoice(item.id || item.invoiceNumber)}
+                        className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
+                        title="Delete draft bill from records"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

@@ -312,18 +312,27 @@ export function normalizeInvoiceItem(item) {
   }
 
   // Ensure item has clean name, rate, qty, unit, gstRate, isTaxInclusive, and discount
+  const toFiniteNonNegative = (val, fallback = 0) => {
+    if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.max(0, n) : fallback;
+  };
+
   const name = item.name !== undefined ? item.name : (item.description || '');
   const rawRate = item.rate !== undefined ? item.rate : (item.unitPrice !== undefined ? item.unitPrice : item.price);
-  const rate = (rawRate !== undefined && rawRate !== null && rawRate !== '') ? Math.max(0, Number(rawRate) || 0) : 0;
+  const rate = toFiniteNonNegative(rawRate, 0);
   const rawQty = item.qty !== undefined ? item.qty : item.quantity;
-  const qty = (rawQty !== undefined && rawQty !== null && rawQty !== '') ? Math.max(0.001, Number(rawQty) || 1) : 1;
-  const isTaxInclusive = item.isTaxInclusive !== undefined ? Boolean(item.isTaxInclusive) : true;
+  const qty = toFiniteNonNegative(rawQty, 1);
+  const isTaxInclusive = item.isTaxInclusive !== undefined ? Boolean(item.isTaxInclusive) : false;
 
-  let gstRate = CATEGORY_CONFIG[category]?.defaultGstRate ?? 28;
-  if (item.gstRate !== undefined && item.gstRate !== null && item.gstRate !== '') {
-    gstRate = Number(item.gstRate);
-  } else if (item.gst !== undefined && item.gst !== null && item.gst !== '') {
-    gstRate = Number(item.gst);
+  const defaultGst = CATEGORY_CONFIG[category]?.defaultGstRate ?? 28;
+  let gstRate = defaultGst;
+  if (item.gstRate !== undefined && item.gstRate !== null && String(item.gstRate).trim() !== '') {
+    const parsedGst = Number(item.gstRate);
+    gstRate = Number.isFinite(parsedGst) ? Math.max(0, parsedGst) : defaultGst;
+  } else if (item.gst !== undefined && item.gst !== null && String(item.gst).trim() !== '') {
+    const parsedGst = Number(item.gst);
+    gstRate = Number.isFinite(parsedGst) ? Math.max(0, parsedGst) : defaultGst;
   }
 
   const hsn = (item.hsn !== undefined && item.hsn !== null && String(item.hsn).trim() !== '')
@@ -334,7 +343,7 @@ export function normalizeInvoiceItem(item) {
     ? String(item.unit)
     : (CATEGORY_CONFIG[category]?.defaultUnit || 'Nos');
 
-  const discount = Math.max(0, Number(item.discount ?? item.discountAmount ?? item.disAmt) || 0);
+  const discount = toFiniteNonNegative(item.discount ?? item.discountAmount ?? item.disAmt, 0);
   const id = item.id || ('item-' + Math.random().toString(36).slice(2, 10));
 
   return {
@@ -370,7 +379,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: '150Ah 12V Tall Tubular lead-acid deep-cycle inverter battery for long power cuts.',
     hsn: '8507',
     gstRate: 28,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 14800,
     warranty: '36 Months Full Replacement',
@@ -392,7 +401,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Ultra low maintenance heavy-duty tubular battery with high heat tolerance.',
     hsn: '8507',
     gstRate: 28,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 15500,
     warranty: '36M Free + 18M Pro-rata',
@@ -414,7 +423,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'High cranking power automotive battery for passenger hatchbacks and sedans.',
     hsn: '8507',
     gstRate: 28,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 4300,
     warranty: '60 Months (30F + 30P)',
@@ -436,7 +445,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Heavy duty commercial vehicle starter battery with hybrid alloy grids.',
     hsn: '8507',
     gstRate: 28,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 13200,
     warranty: '36 Months Warranty',
@@ -460,7 +469,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: '900VA / 12V Pure Sine Wave intelligent home inverter with adaptive battery charging.',
     hsn: '8504',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 6800,
     warranty: '24 Months On-site Warranty',
@@ -484,7 +493,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: '1000VA / 12V Microcontroller-based smart home UPS with overload protection.',
     hsn: '8504',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 6400,
     warranty: '24 Months Warranty',
@@ -508,7 +517,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'High capacity 48V commercial inverter capable of running air conditioners, petrol pumps & lifts.',
     hsn: '8504',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 28500,
     warranty: '24 Months On-site Warranty',
@@ -534,7 +543,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'High efficiency 144-cell half-cut dual glass bifacial solar photovoltaic module.',
     hsn: '8541',
     gstRate: 12,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 13750, // ~₹25/watt
     warranty: '12Y Product + 30Y Performance',
@@ -557,7 +566,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Class-A high transmission tempered glass module optimized for Kerala climatic conditions.',
     hsn: '8541',
     gstRate: 12,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 11250,
     warranty: '10Y Product + 25Y Performance',
@@ -579,7 +588,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Intelligent solar PCU with built-in high tracking efficiency MPPT charge controller.',
     hsn: '8504',
     gstRate: 12,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 31000,
     warranty: '60 Months Warranty',
@@ -601,7 +610,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Ultra fast MPPT controller to upgrade conventional home inverters into solar backup systems.',
     hsn: '8504',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Nos',
     sellingPrice: 4500,
     warranty: '12 Months Warranty',
@@ -624,7 +633,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'End-to-end rooftop solar structural fabrication, panel clamping, DC/AC cabling, earthing and inverter interconnection.',
     hsn: '9954',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Job',
     sellingPrice: 6500,
     warranty: '12 Months Workmanship Guarantee',
@@ -645,7 +654,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Wall mounting of inverter, heavy copper battery interconnects, manual changeover switch connection and load testing.',
     hsn: '9987',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Service',
     sellingPrice: 1200,
     warranty: '6 Months Service Guarantee',
@@ -666,7 +675,7 @@ export const INITIAL_PRODUCT_CATALOG = [
     description: 'Full hydrometer specific gravity test, cell equalization, demineralized water top-up and terminal anti-corrosion petroleum gel coating.',
     hsn: '9987',
     gstRate: 18,
-    isTaxInclusive: true,
+    isTaxInclusive: false,
     unit: 'Service',
     sellingPrice: 750,
     warranty: 'N/A',

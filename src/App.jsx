@@ -12,6 +12,7 @@ import BusinessSettingsModal from './components/BusinessSettingsModal';
 import ProductCatalogView from './components/ProductCatalogView';
 import CustomerManagementView from './components/CustomerManagementView';
 import StaffManagementView from './components/StaffManagementView';
+import SettingsView from './components/SettingsView';
 import { getSampleInvoiceData, createEmptyInvoice } from './utils/defaults';
 import {
   PRODUCT_CATEGORIES,
@@ -24,14 +25,14 @@ import { calculateInvoiceTotals, validateInvoiceBeforePrint } from './utils/gstC
 import { formatINR } from './utils/numberToWords';
 import {
   hasMeaningfulInvoiceData,
-  isIssuedInvoice,
+  getInvoiceLifecycle,
   createDraftSnapshot,
   isDraftModified,
 } from './utils/draftState';
 import { canUserEditIssuedInvoice } from './utils/permissions';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
-import { DEFAULT_BUSINESS_ID } from './context/authConstants';
+import { DEFAULT_BUSINESS_ID, AUTH_STATUS } from './context/authConstants';
 import { useProductCatalog } from './hooks/useProductCatalog';
 import { useCustomers } from './hooks/useCustomers';
 import { useInvoices } from './hooks/useInvoices';
@@ -116,6 +117,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
   const [editorMode, setEditorMode] = useState('edit');
   const [isPdfGenerating, setIsPdfGenerating] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [isSavedFeedback, setIsSavedFeedback] = useState(false);
   const [invoiceCopy, setInvoiceCopy] = useState('Original for Recipient');
 
@@ -197,8 +199,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       qty: 1,
       unit: product.unit || catCfg.defaultUnit || 'Nos',
       rate: Number(product.sellingPrice) || 0,
-      isTaxInclusive: product.isTaxInclusive !== undefined ? product.isTaxInclusive : true,
-      gstRate: Number(product.gstRate) || catCfg.defaultGstRate || 28,
+      isTaxInclusive: product.isTaxInclusive !== undefined ? Boolean(product.isTaxInclusive) : false,
+      gstRate: product.gstRate !== undefined && product.gstRate !== null && product.gstRate !== '' ? Number(product.gstRate) : (catCfg.defaultGstRate ?? 28),
     };
 
     setInvoice((prev) => ({
@@ -238,6 +240,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
   // Handle Saving bill from within the Full GST Billing Studio
   const handleSaveInvoiceInEditor = useCallback(async (statusOverride = null) => {
+    if (isSaving) return false;
     // Validate customer particulars before saving
     const customerName = (invoice?.customer?.name || '').trim();
     if (!customerName) {
@@ -252,6 +255,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       return false;
     }
 
+    setIsSaving(true);
     try {
       const stableId = invoice.id || ('inv-' + Date.now());
       const txType = inferTransactionType(invoice);
@@ -311,16 +315,16 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       }
       showToast(`Error saving invoice: ${displayMessage}`, 'error');
       return false;
+    } finally {
+      setIsSaving(false);
     }
-  }, [invoice, totals.netPayable, saveInvoice, showToast, setInvoices]);
+  }, [isSaving, invoice, totals.netPayable, saveInvoice, showToast, setInvoices]);
 
   // Dedicated Draft & Issued Invoice Persistence Handler (Save for later)
   const handleSaveDraftInEditor = useCallback(async () => {
     // Check if this invoice is an existing ALREADY-ISSUED invoice
-    const existingIssuedDoc = invoices.find(
-      (i) => (i.id && i.id === invoice.id) || (i.invoiceNumber && i.invoiceNumber === invoice.invoiceNumber)
-    );
-    const isIssued = isIssuedInvoice(invoice) || (existingIssuedDoc && existingIssuedDoc.paymentStatus !== 'Draft' && !existingIssuedDoc.invoiceNumber?.startsWith('DRAFT'));
+    const lifecycle = getInvoiceLifecycle(invoice, invoices);
+    const isIssued = lifecycle === 'issued_pending' || lifecycle === 'issued_final';
 
     // Case B: Existing issued invoice
     // Save for Later must not attempt to convert the issued invoice into a draft.
@@ -330,7 +334,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     // Do not create another invoice.
     // Do not silently change the invoice lifecycle from Issued to Draft.
     if (isIssued) {
-      const originalDoc = existingIssuedDoc || invoice;
+      const originalDoc = invoices.find((i) => i && i.id && i.id === invoice.id) || invoice;
       const permCheck = canUserEditIssuedInvoice(member, originalDoc);
       if (!permCheck.allowed) {
         showToast(permCheck.reason, 'error');
@@ -443,22 +447,26 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     }
   }, [invoice, invoices, member, totals.netPayable, saveDraft, handleSaveInvoiceInEditor, showToast, user, setInvoices]);
 
-  // Delete Invoice from dataset (Admin only)
+  // Delete Invoice from dataset (Admin only, Draft invoices only)
   const handleDeleteInvoice = async (idOrNumber) => {
-    if (permissions && !permissions.canDeleteInvoice) {
+    if (!permissions?.canDeleteInvoice) {
       alert('Access Denied: Only store administrators are authorized to delete invoices.');
       return;
     }
-    if (confirm('Are you sure you want to permanently delete this invoice record?')) {
+    const target = invoices.find((i) => i.id === idOrNumber || i.invoiceNumber === idOrNumber);
+    if (target && target.paymentStatus !== 'Draft') {
+      alert('Only Draft invoices can be deleted. Issued invoices can be cancelled instead.');
+      return;
+    }
+    if (confirm('Are you sure you want to permanently delete this draft invoice record?')) {
       try {
-        const target = invoices.find((i) => i.id === idOrNumber || i.invoiceNumber === idOrNumber);
         if (target && target.id) {
           await removeInvoice(target.id);
         }
         setInvoices((prev) =>
           prev.filter((i) => i.id !== idOrNumber && i.invoiceNumber !== idOrNumber)
         );
-        showToast('Invoice deleted.');
+        showToast('Draft invoice deleted.');
       } catch (err) {
         console.error('Failed to delete invoice:', err);
         alert(`Delete failed: ${err.message}`);
@@ -608,6 +616,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                 onNewInvoice={handleStartNewInvoice}
                 onOpenInvoice={handleOpenInvoiceInEditor}
                 onViewAllInvoices={() => setActiveView('invoices')}
+                onNavigateToCatalog={() => setActiveView('catalog')}
+                onNavigateToCustomers={() => setActiveView('customers')}
               />
             )}
 
@@ -640,6 +650,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                         catalog={catalog}
                         customers={customers}
                         business={business}
+                        member={member}
+                        persistedInvoices={invoices}
                         onSave={handleSaveInvoiceInEditor}
                         onSaveDraft={handleSaveDraftInEditor}
                         onReset={handleResetInvoice}
@@ -700,7 +712,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                           <select
                             value={invoiceCopy}
                             onChange={(e) => setInvoiceCopy(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-400 font-medium focus:outline-none"
+                            aria-label="Invoice copy designation"
+                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-400 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
                           >
                             <option value="Original for Recipient">Original for Recipient</option>
                             <option value="Duplicate for Supplier">Duplicate for Supplier</option>
@@ -729,8 +742,9 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
                         <button
                           type="button"
-                          onClick={handleSaveInvoiceInEditor}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all shadow-md ${
+                          onClick={() => handleSaveInvoiceInEditor()}
+                          disabled={isSaving}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all shadow-md disabled:opacity-50 ${
                             isSavedFeedback
                               ? 'bg-emerald-600 text-white'
                               : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -758,7 +772,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                     </div>
 
                     {/* Bottom Return Banner */}
-                    <div className="flex items-center justify-center gap-3 py-4 no-print">
+                    <div className="flex flex-wrap items-center justify-center gap-3 py-4 no-print">
                       <button
                         type="button"
                         onClick={() => {
@@ -814,6 +828,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                         catalog={catalog}
                         customers={customers}
                         business={business}
+                        member={member}
+                        persistedInvoices={invoices}
                         onSave={handleSaveInvoiceInEditor}
                         onSaveDraft={handleSaveDraftInEditor}
                         onReset={handleStartNewInvoice}
@@ -844,7 +860,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                           <select
                             value={invoiceCopy}
                             onChange={(e) => setInvoiceCopy(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-medium focus:outline-none"
+                            aria-label="Invoice copy designation"
+                            className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
                           >
                             <option value="Original for Recipient">Original for Recipient</option>
                             <option value="Duplicate for Supplier">Duplicate for Supplier</option>
@@ -882,6 +899,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                   setActiveView('editor');
                 }}
                 onNavigateToEditor={() => setActiveView('editor')}
+                onBackToDashboard={() => setActiveView('dashboard')}
               />
             )}
 
@@ -895,9 +913,15 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                 syncError={customersError}
                 onRefresh={refreshCustomers}
                 loading={customersLoading}
+                onBackToDashboard={() => setActiveView('dashboard')}
                 onSelectCustomerForBill={(cust) => {
                   setInvoice((prev) => {
-                    const isB2B = Boolean(cust.gstin && cust.gstin.trim().length >= 10);
+                    const gstVal = cust.gstin || cust.gst || '';
+                    const isB2B = Boolean(
+                      (gstVal && gstVal.trim().length >= 10) ||
+                      cust.type === 'business' ||
+                      cust.customerType === 'b2b'
+                    );
                     return {
                       ...prev,
                       transactionType: isB2B ? TRANSACTION_TYPES.B2B : (prev.transactionType || TRANSACTION_TYPES.B2C),
@@ -912,8 +936,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                         state: cust.state || 'Kerala',
                         stateCode: cust.stateCode || '32',
                         pincode: cust.pincode || '679552',
-                        gstin: cust.gstin || '',
-                        pan: cust.pan || (cust.gstin && cust.gstin.length >= 12 ? cust.gstin.slice(2, 12) : ''),
+                        gstin: gstVal,
+                        pan: cust.pan || (gstVal && gstVal.length >= 12 ? gstVal.slice(2, 12) : ''),
                       },
                     };
                   });
@@ -924,7 +948,53 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
             {/* VIEW 6: STAFF ADMINISTRATION & RBAC */}
             {activeView === 'staff' && (
-              <StaffManagementView business={business} />
+              permissions?.canManageStaff ? (
+                <StaffManagementView
+                  business={business}
+                  onBackToDashboard={() => setActiveView('dashboard')}
+                />
+              ) : (
+                <div className="max-w-xl mx-auto mt-12 bg-[#181C22] border border-[#2A3039] rounded-2xl p-8 text-center space-y-4">
+                  <h2 className="text-xl font-bold text-[#F2EFE9]">Access Denied</h2>
+                  <p className="text-sm text-[#A8A294]">
+                    Only store administrators can access Staff Administration.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('dashboard')}
+                    className="px-5 py-2.5 rounded-xl bg-[#F2A516] text-[#1F1A14] font-bold text-sm"
+                  >
+                    Back to Home
+                  </button>
+                </div>
+              )
+            )}
+
+            {/* VIEW 7: STORE SETTINGS & CONFIGURATION */}
+            {activeView === 'settings' && (
+              permissions?.canManageSettings ? (
+                <SettingsView
+                  business={business}
+                  setBusiness={setBusiness}
+                  onSave={onSaveBusinessSettings}
+                  syncStatus={settingsSyncStatus}
+                  onBackToDashboard={() => setActiveView('dashboard')}
+                />
+              ) : (
+                <div className="max-w-xl mx-auto mt-12 bg-[#181C22] border border-[#2A3039] rounded-2xl p-8 text-center space-y-4">
+                  <h2 className="text-xl font-bold text-[#F2EFE9]">Access Denied</h2>
+                  <p className="text-sm text-[#A8A294]">
+                    Only store administrators can access Store Settings.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('dashboard')}
+                    className="px-5 py-2.5 rounded-xl bg-[#F2A516] text-[#1F1A14] font-bold text-sm"
+                  >
+                    Back to Home
+                  </button>
+                </div>
+              )
             )}
           </main>
 
@@ -965,12 +1035,15 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 }
 
 function AppWithSettings() {
+  const { authStatus } = useAuth();
   const {
     settings: business,
     setSettings: setBusiness,
     updateSettings,
     syncStatus: settingsSyncStatus,
-  } = useBusinessSettings(DEFAULT_BUSINESS_ID);
+  } = useBusinessSettings(DEFAULT_BUSINESS_ID, {
+    enabled: authStatus === AUTH_STATUS.AUTHORIZED,
+  });
 
   return (
     <ProtectedRoute business={business}>

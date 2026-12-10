@@ -175,7 +175,6 @@ export function AuthProvider({ children, businessId = DEFAULT_BUSINESS_ID }) {
 
     try {
       const result = await signInWithPopup(auth, provider);
-      await fetchMembership(result.user);
       return result.user;
     } catch (err) {
       if (err.code === 'auth/popup-closed-by-user') {
@@ -193,7 +192,7 @@ export function AuthProvider({ children, businessId = DEFAULT_BUSINESS_ID }) {
     } finally {
       setIsSigningIn(false);
     }
-  }, [fetchMembership]);
+  }, []);
 
   /**
    * Sign out current user

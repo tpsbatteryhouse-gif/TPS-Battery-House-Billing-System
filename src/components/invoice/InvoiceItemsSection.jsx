@@ -85,6 +85,16 @@ export default function InvoiceItemsSection({
   // Top 5 popular presets for fast chips
   const popularPresets = ITEM_PRESETS.slice(0, 5);
 
+  const hasInclusive = items.some((it) => Boolean(it.isTaxInclusive));
+  const hasExclusive = items.some((it) => !it.isTaxInclusive);
+  const pricingHint = items.length === 0
+    ? 'Prices are before GST (tax-exclusive). You can toggle GST mode per item.'
+    : hasInclusive && hasExclusive
+      ? 'Mixed tax modes: some items include GST, others add GST on top.'
+      : hasInclusive
+        ? 'Prices already include GST. We work out the tax for you.'
+        : 'Prices are before GST (tax-exclusive). GST is added on top.';
+
   return (
     <section id="section-invoice-items" className="bg-[#181C22] border border-[#2A3039] rounded-2xl p-6 sm:p-7">
       {/* 2 — Section Heading */}
@@ -95,7 +105,7 @@ export default function InvoiceItemsSection({
             What are they buying?
           </h2>
           <div className="text-sm sm:text-base text-[#A8A294]">
-            Prices already include GST. We work out the tax for you.
+            {pricingHint}
           </div>
         </div>
       </div>

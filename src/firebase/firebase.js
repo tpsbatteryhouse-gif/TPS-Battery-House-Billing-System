@@ -3,6 +3,7 @@ import {
   getAuth,
   setPersistence,
   browserLocalPersistence,
+  connectAuthEmulator,
 } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
@@ -46,6 +47,24 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 
+const useEmulators = env.VITE_USE_EMULATORS === 'true';
+
+// Connect Auth Emulator when running in emulator environment
+const authEmulatorHost = env.VITE_AUTH_EMULATOR_HOST || (useEmulators ? 'http://127.0.0.1:9099' : '');
+if (authEmulatorHost && !auth.emulatorConfig) {
+  const authEmulatorUrl =
+    authEmulatorHost.startsWith('http://') || authEmulatorHost.startsWith('https://')
+      ? authEmulatorHost
+      : `http://${authEmulatorHost}`;
+  try {
+    connectAuthEmulator(auth, authEmulatorUrl, { disableWarnings: true });
+  } catch (err) {
+    if (!err?.message?.includes('already')) {
+      console.warn('[Firebase] connectAuthEmulator notice:', err?.message);
+    }
+  }
+}
+
 // Explicitly configure browser persistence to prevent unexpected session drops across reloads
 if (typeof window !== 'undefined') {
   setPersistence(auth, browserLocalPersistence).catch((err) => {
@@ -56,7 +75,10 @@ if (typeof window !== 'undefined') {
 export const db = getFirestore(app);
 
 // Connect Firestore Emulator when running tests or in emulator environment
-const emulatorHost = (typeof process !== 'undefined' && process.env?.FIRESTORE_EMULATOR_HOST) || env.VITE_FIRESTORE_EMULATOR_HOST;
+const emulatorHost =
+  (typeof process !== 'undefined' && process.env?.FIRESTORE_EMULATOR_HOST) ||
+  env.VITE_FIRESTORE_EMULATOR_HOST ||
+  (useEmulators ? '127.0.0.1:8980' : '');
 if (emulatorHost) {
   const [host, portStr] = emulatorHost.split(':');
   try {
