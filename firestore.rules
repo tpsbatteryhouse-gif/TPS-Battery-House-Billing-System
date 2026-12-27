@@ -15,17 +15,23 @@ rules_version = '2';
 //       * Exclusively authorized to delete Draft invoices and modify business settings.
 //       * Authorized to update any invoice, including finalized/paid invoices (or cancel them).
 //       * Cannot self-escalate or delete own membership record.
-//   - Store Manager (manager):
-//       * Authorized to create and read all invoices.
-//       * Authorized to update ONLY their own invoices when status is Draft, Pending, or Overdue.
-//       * Cannot delete invoices (strictly admin-only).
-//       * Read-only access to product catalog and customer directory.
-//       * Cannot manage staff memberships or store/bank configuration.
-//   - Cashier / Counter Operator (cashier):
-//       * Authorized to create new customer invoices and read existing invoices.
-//       * Authorized to update ONLY their own Draft invoices (cannot update issued invoices or delete any invoices).
-//       * Read-only access to product catalog and customer directory.
-//       * Cannot modify products, customers, staff, or settings.
+//   - Store Manager (manager) and Cashier / Counter Operator (cashier) — identical limits:
+//       * Authorized to create new invoices and read all invoices.
+//       * New invoices must carry NO invoice-level discount and NO manual round-off
+//         (additionalDiscount == 0, roundOffManual null/0). The old battery value (scrapExchange) is allowed.
+//       * Authorized to update ONLY their own Draft invoices (and issue them as new bills).
+//       * CANNOT update any issued invoice (no edits, no Pending -> Paid, no cancel). Admin only.
+//       * Cannot delete invoices, change prices, products, customers, staff, or settings.
+//       * Cannot read the audit log. They can only append 'denied' entries about themselves.
+//   - Audit log (/audit_logs): admin-only read, entries are immutable (no update/delete by anyone),
+//     timestamps are forced to request.time, admin 'allowed' entries must be committed in the SAME
+//     batch as the change they describe (checked with existsAfter/getAfter).
+//
+// KNOWN LIMIT (cannot be fixed in rules): rules have no loops and cannot read one product per
+// bill line, so they cannot check that each line's rate/discount equals the catalog price.
+// Line-price and line-discount limits for staff are enforced by the app only. A staff member who
+// bypasses the app and writes to Firestore directly could still save a custom line rate.
+// See docs/SECURITY_AND_LIMITATIONS.md.
 //   - Unapproved / Disabled / Visitor:
 //       * All reads and writes strictly denied.
 //
@@ -547,38 +553,71 @@ service cloud.firestore {
              existsAfter(/databases/$(database)/documents/businesses/$(businessId)/invoice_numbers/$(getReservationDocId(request.resource.data.invoiceNumber)));
     }
 
+    // Staff (manager/cashier) cannot attach an invoice-level discount or a manual round-off.
+    // (Line-level price/discount cannot be verified in rules; see KNOWN LIMIT in the header.)
+    function hasNoStaffAdjustments(data) {
+      return (!('additionalDiscount' in data) || data.additionalDiscount == 0) &&
+        (!('roundOffManual' in data) || data.roundOffManual == null || data.roundOffManual == 0);
+    }
+
+    // Audit log entry shape. createdAt is always the server time.
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorRole', 'action', 'outcome', 'createdAt']) &&
+        data.keys().hasOnly([
+          'actorUid', 'actorRole', 'action', 'outcome', 'createdAt',
+          'targetCollection', 'targetId', 'summary', 'changedFields'
+        ]) &&
+        data.actorUid is string &&
+        data.actorRole in ['admin', 'manager', 'cashier'] &&
+        data.action is string &&
+        data.action.size() >= 1 &&
+        data.action.size() <= 64 &&
+        data.outcome in ['allowed', 'denied'] &&
+        data.createdAt == request.time &&
+        isValidOptionalString(data, 'targetCollection', 1, 40) &&
+        isValidOptionalString(data, 'targetId', 1, 128) &&
+        isValidOptionalString(data, 'summary', 0, 500) &&
+        (!('changedFields' in data) || (data.changedFields is list && data.changedFields.size() <= 40));
+    }
+
+    // An admin 'allowed' entry must describe a real write made in the SAME batch:
+    // the target document is created, changed, or deleted by that batch.
+    function isLinkedAdminChange(businessId, data) {
+      let target = /databases/$(database)/documents/businesses/$(businessId)/$(data.targetCollection)/$(data.targetId);
+      return ('targetCollection' in data) && ('targetId' in data) &&
+        data.targetCollection in ['invoices', 'products', 'settings'] &&
+        // The action name must belong to the target (invoice.* -> invoices, etc.),
+        // so an entry cannot describe a settings change as an invoice action.
+        (
+          (data.targetCollection == 'invoices' && data.action.matches('^invoice[.].*')) ||
+          (data.targetCollection == 'products' && data.action.matches('^product[.].*')) ||
+          (data.targetCollection == 'settings' && data.action.matches('^settings[.].*'))
+        ) &&
+        (
+          (!exists(target) && existsAfter(target)) ||
+          (exists(target) && !existsAfter(target)) ||
+          (exists(target) && existsAfter(target) && get(target).data != getAfter(target).data)
+        );
+    }
+
     // Invoice Update Permission & State Transition Evaluator
     // Consolidated to avoid CEL AST expression limit (1000 expressions)
     function canUpdateInvoice(businessId, invoiceId) {
       let role = getMemberDoc(businessId).data.role;
       return resource.data.paymentStatus == 'Draft'
         ? (
-            (role == 'admin' || (role in ['manager', 'cashier'] && ('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)) &&
+            (
+              role == 'admin' ||
+              (role in ['manager', 'cashier'] && ('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid &&
+               hasNoStaffAdjustments(request.resource.data))
+            ) &&
             (
               request.resource.data.paymentStatus == 'Draft' ||
               (request.resource.data.paymentStatus in ['Pending', 'Paid'] && isValidSequentialIssuance(businessId, invoiceId))
             )
           )
-        : (
-            request.resource.data.paymentStatus != 'Draft' &&
-            role in ['admin', 'manager'] &&
-            (
-              role == 'admin' ||
-              (
-                ('createdBy' in resource.data) &&
-                resource.data.createdBy == request.auth.uid &&
-                resource.data.paymentStatus in ['Pending', 'Overdue'] &&
-                (
-                  !(resource.data.paymentStatus in ['Pending', 'Overdue']) ||
-                  !(request.resource.data.paymentStatus in ['Paid', 'Cancelled']) ||
-                  (
-                    request.resource.data.netPayable == resource.data.netPayable &&
-                    request.resource.data.items == resource.data.items
-                  )
-                )
-              )
-            )
-          );
+        // Already-issued invoice: ADMIN ONLY (edit, Pending -> Paid, cancel).
+        : (request.resource.data.paymentStatus != 'Draft' && role == 'admin');
     }
 
     // ===============================================================
@@ -646,6 +685,7 @@ service cloud.firestore {
                          isValidInvoice(request.resource.data, invoiceId) &&
                          ('createdBy' in request.resource.data) &&
                          request.resource.data.createdBy == request.auth.uid &&
+                         (isAdmin(businessId) || hasNoStaffAdjustments(request.resource.data)) &&
                          (
                            // Draft invoices are exempt from counter and uniqueness reservations
                            request.resource.data.paymentStatus == 'Draft' ||
@@ -675,12 +715,8 @@ service cloud.firestore {
         //    - Issuing draft to 'Pending' or 'Paid': Admin, Manager, and Cashier (for own draft)
         //      MUST satisfy exact same counter increment & reservation creation as normal billing.
         // 2. Already-Issued Invoices (resource.data.paymentStatus != 'Draft'):
-        //    - Admin: can update any valid issued invoice (retains authorized correction rights).
-        //    - Manager:
-        //        * CANNOT modify invoices whose existing paymentStatus is 'Paid' or 'Cancelled'.
-        //        * When transitioning an issued invoice ('Pending') into a finalized state ('Paid' or 'Cancelled'),
-        //          financial details (netPayable and items) CANNOT be modified simultaneously.
-        //    - Cashier: STRICTLY DENIED from updating any already-issued invoice.
+        //    - Admin: can update any valid issued invoice (edit, mark Pending as Paid, cancel).
+        //    - Manager and Cashier: STRICTLY DENIED from updating any already-issued invoice.
         // 3. Immutability:
         //    - id, createdAt, createdBy, and businessSnapshot are strictly immutable forever.
         //    - invoiceNumber is allowed to change ONLY when transitioning from Draft to Issued ('Pending' or 'Paid').
@@ -934,6 +970,32 @@ service cloud.firestore {
                          );
 
         // STRICTLY IMMUTABLE: Staff audit logs can NEVER be updated or deleted by anyone
+        allow update, delete: if false;
+      }
+
+      // -------------------------------------------------------------
+      // 10. Audit Log: /audit_logs/{logId}
+      // -------------------------------------------------------------
+      // - Read: admin only.
+      // - Update / delete: never, for anyone (immutable).
+      // - Create:
+      //     * 'denied'  : any active member, only as themselves (uid and role must match their
+      //                   membership). Rules cannot write logs, so the app records denied attempts.
+      //     * 'allowed' : admin only, and the entry must describe a write in the SAME batch
+      //                   (target created / changed / deleted per existsAfter/getAfter).
+      // - createdAt must equal request.time (client cannot backdate).
+      match /audit_logs/{logId} {
+        allow read: if isAdmin(businessId);
+
+        allow create: if isActiveMember(businessId) &&
+                         isValidAuditLog(request.resource.data) &&
+                         request.resource.data.actorUid == request.auth.uid &&
+                         request.resource.data.actorRole == getMemberDoc(businessId).data.role &&
+                         (
+                           request.resource.data.outcome == 'denied' ||
+                           (isAdmin(businessId) && isLinkedAdminChange(businessId, request.resource.data))
+                         );
+
         allow update, delete: if false;
       }
     }

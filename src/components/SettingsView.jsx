@@ -12,12 +12,15 @@ import {
   Trash2,
   CheckCircle2,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_SETTINGS } from '../firebase/services/businessSettingsService.js';
 import { buildUpiUri } from '../utils/gstCalculations.js';
 import { CANONICAL_PAYMENT_MODES } from '../utils/draftState.js';
 import UpiQrCode from './UpiQrCode.jsx';
+import AuditLogTab from './AuditLogTab.jsx';
+import { SHOP_NAME, LEGAL_NAME } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -173,7 +176,7 @@ export default function SettingsView({
 
   // Live UPI URI for QR Preview
   const previewMerchant =
-    formData.upi?.merchantName || formData.businessName || 'TPS BATTERYS HOUSE';
+    formData.upi?.merchantName || formData.businessName || SHOP_NAME;
   const liveUpiUri =
     upiIdValue && isUpiValid
       ? buildUpiUri(upiIdValue, previewMerchant, 1000, 'PREVIEW-SAMPLE')
@@ -254,7 +257,7 @@ export default function SettingsView({
 
   const handleResetDefaults = () => {
     if (!canEdit) return;
-    if (window.confirm('Reset all business information to official TPS BATTERYS HOUSE defaults?')) {
+    if (window.confirm('Reset all business information to official ' + SHOP_NAME + ' defaults?')) {
       setFormData({ ...DEFAULT_BUSINESS_SETTINGS });
       setConfirmAccNumber(DEFAULT_BUSINESS_SETTINGS.bank.accountNumber);
       setIsDirty(true);
@@ -435,9 +438,27 @@ export default function SettingsView({
               <FileText className="w-4 h-4" />
               <span>4. Invoice Settings</span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'audit'}
+              onClick={() => setActiveTab('audit')}
+              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+                activeTab === 'audit'
+                  ? 'border-[#F2A516] text-[#FFC857] bg-[#3A2D0C]/40'
+                  : 'border-transparent text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E]/40'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Audit Log</span>
+            </button>
           </div>
 
           {/* Form Body Container */}
+          {activeTab === 'audit' ? (
+            <AuditLogTab />
+          ) : (
           <form onSubmit={handleSave} className="p-6 sm:p-8 flex flex-col gap-6">
             {/* ========================================================= */}
             {/* TAB 1: BUSINESS INFO */}
@@ -462,7 +483,7 @@ export default function SettingsView({
                         required
                         value={formData.businessName || ''}
                         onChange={(e) => handleRootChange('businessName', e.target.value)}
-                        placeholder="e.g. TPS BATTERYS HOUSE"
+                        placeholder={`e.g. ${SHOP_NAME}`}
                         className="w-full h-[52px] px-4 text-[17px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors disabled:opacity-60"
                       />
                     </div>
@@ -701,7 +722,7 @@ export default function SettingsView({
                         handleBankChange('accountHolder', e.target.value);
                         handleRootChange('accountName', e.target.value);
                       }}
-                      placeholder="e.g. TPS BATTERYS HOUSE"
+                      placeholder={`e.g. ${LEGAL_NAME}`}
                       className="w-full h-[52px] px-4 text-[17px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors disabled:opacity-60"
                     />
                   </div>
@@ -862,7 +883,7 @@ export default function SettingsView({
                         disabled={!canEdit}
                         value={formData.upi?.merchantName || formData.businessName || ''}
                         onChange={(e) => handleUpiChange('merchantName', e.target.value)}
-                        placeholder="TPS BATTERYS HOUSE"
+                        placeholder={SHOP_NAME}
                         className="w-full h-[52px] px-4 text-[17px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors disabled:opacity-60"
                       />
                     </div>
@@ -1026,7 +1047,7 @@ export default function SettingsView({
                     disabled={!canEdit}
                     value={formData.invoiceSettings?.footerText || ''}
                     onChange={(e) => handleInvoiceSettingsChange('footerText', e.target.value)}
-                    placeholder="e.g. Thank you for choosing TPS BATTERYS HOUSE. Goods once sold will not be taken back without warranty card."
+                    placeholder={`e.g. Thank you for choosing ${SHOP_NAME}. Goods once sold will not be taken back without warranty card.`}
                     className="w-full p-4 text-[16px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors resize-none disabled:opacity-60"
                   />
                 </div>
@@ -1073,6 +1094,7 @@ export default function SettingsView({
               </div>
             </div>
           </form>
+          )}
         </div>
       </div>
     </div>

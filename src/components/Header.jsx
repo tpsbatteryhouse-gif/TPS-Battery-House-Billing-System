@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, User, LogOut, Settings as SettingsIcon } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
+import { SHOP_NAME } from '../utils/branding.js';
 
 export default function Header({
   activeView,
@@ -129,7 +130,7 @@ export default function Header({
               </div>
               <div>
                 <div className="font-bold text-[18px] text-[#F2EFE9] leading-tight tracking-tight">
-                  {business?.businessName || 'TPS Batteries House'}
+                  {business?.businessName || SHOP_NAME}
                 </div>
                 <div className="text-[14px] text-[#A8A294] leading-normal font-normal">
                   Shop billing

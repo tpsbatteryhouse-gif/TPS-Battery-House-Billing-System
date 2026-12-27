@@ -23,6 +23,9 @@ export default function InvoiceItemsSection({
   onUpdateField,
   validationErrors = [],
   itemErrors = {},
+  priceLocked = false,
+  canGiveDiscount = true,
+  catalog = [],
 }) {
   const [discountOpen, setDiscountOpen] = useState(false);
   const [exchangeOpen, setExchangeOpen] = useState(false);
@@ -83,7 +86,14 @@ export default function InvoiceItemsSection({
   };
 
   // Top 5 popular presets for fast chips
-  const popularPresets = ITEM_PRESETS.slice(0, 5);
+  // Staff can only sell saved catalog items at their saved price, so their quick picks come
+  // from the catalog. Blank manual items (which would need a typed price) are admin-only.
+  const popularPresets = priceLocked
+    ? catalog
+        .filter((p) => p && p.status !== 'inactive' && p.active !== false)
+        .slice(0, 5)
+        .map((p) => ({ ...p, price: Number(p.sellingPrice) || 0 }))
+    : ITEM_PRESETS.slice(0, 5);
 
   const hasInclusive = items.some((it) => Boolean(it.isTaxInclusive));
   const hasExclusive = items.some((it) => !it.isTaxInclusive);
@@ -151,14 +161,16 @@ export default function InvoiceItemsSection({
                   <span>Browse Products</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onAddItem(null, PRODUCT_CATEGORIES.BATTERY)}
-                className="inv-pill text-base py-2.5 px-6"
-              >
-                <Plus className="w-4 h-4 text-[#FFC857]" />
-                <span>+ Add Item</span>
-              </button>
+              {!priceLocked && (
+                <button
+                  type="button"
+                  onClick={() => onAddItem(null, PRODUCT_CATEGORIES.BATTERY)}
+                  className="inv-pill text-base py-2.5 px-6"
+                >
+                  <Plus className="w-4 h-4 text-[#FFC857]" />
+                  <span>+ Add Item</span>
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -173,6 +185,7 @@ export default function InvoiceItemsSection({
               isOnlyItem={false}
               isInterstate={isInterstate}
               errors={itemErrors[index]}
+              priceLocked={priceLocked}
             />
           ))
         )}
@@ -198,6 +211,8 @@ export default function InvoiceItemsSection({
               </span>
             </button>
           ))}
+          {!priceLocked && (
+            <>
           <button
             type="button"
             onClick={() => onAddItem(null, PRODUCT_CATEGORIES.BATTERY)}
@@ -230,6 +245,8 @@ export default function InvoiceItemsSection({
             <span className="text-[#FFC857] font-bold">+</span>
             <span>Installation Service</span>
           </button>
+            </>
+          )}
         </div>
 
         {onOpenCatalogPicker && (
@@ -247,8 +264,12 @@ export default function InvoiceItemsSection({
 
       {/* Discounts & Old Battery Scrap Exchange */}
       <div className="mt-5 pt-5 border-t border-[#2A3039] space-y-3">
-        {/* Discount Toggle & Field */}
-        {showDiscount ? (
+        {/* Discount Toggle & Field (admin only) */}
+        {!canGiveDiscount ? (
+          <p className="text-sm text-[#A8A294] m-0">
+            Discounts are given by the admin only. Contact the admin if the customer needs one.
+          </p>
+        ) : showDiscount ? (
           <div className="flex flex-wrap items-center gap-3 sm:gap-5">
             <label htmlFor="f-disc" className="text-base sm:text-lg font-semibold text-[#F2EFE9] flex-1 min-w-[200px]">
               Discount to give (₹)

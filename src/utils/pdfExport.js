@@ -9,6 +9,7 @@ import {
   TRANSACTION_TYPES,
   TRANSACTION_TYPE_CONFIG,
 } from './categories.js';
+import { SHOP_NAME, resolveInvoiceBusiness } from './branding.js';
 
 /**
  * Builds a vector-based, lightweight, selectable-text A4 PDF using jsPDF.
@@ -24,7 +25,7 @@ export async function generateVectorPdf(invoice, businessInput, invoiceCopy = 'O
     throw new Error(`Cannot generate PDF for invalid invoice: ${validation.errorSummary || 'please add at least one product or service.'}`);
   }
 
-  const business = invoice?.businessSnapshot || businessInput;
+  const business = resolveInvoiceBusiness(invoice, businessInput);
   const totals = calculateInvoiceTotals(invoice, business?.stateCode || '32');
   const consistency = verifyInvoiceFinancialConsistency(invoice, business?.stateCode || '32');
   if (!consistency.isValid) {
@@ -169,7 +170,7 @@ export async function generateVectorPdf(invoice, businessInput, invoiceCopy = 'O
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(...blackColor);
-  doc.text(business?.businessName || 'TPS BATTERYS HOUSE', margin + 2.5, y + 4.5);
+  doc.text(business?.businessName || SHOP_NAME, margin + 2.5, y + 4.5);
 
   doc.setFontSize(6.5);
   doc.setTextColor(...darkText);
@@ -668,7 +669,7 @@ export async function generateVectorPdf(invoice, businessInput, invoiceCopy = 'O
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(...blackColor);
-  doc.text(`For ${business?.businessName || 'TPS BATTERYS HOUSE'}`, fCol3X + fCol3W / 2, footStartY + 4, { align: 'center' });
+  doc.text(`For ${business?.businessName || SHOP_NAME}`, fCol3X + fCol3W / 2, footStartY + 4, { align: 'center' });
 
   // Signature line
   doc.line(fCol3X + 5, footStartY + footH - 7, rightEdge - 5, footStartY + footH - 7);
@@ -690,7 +691,7 @@ export async function generateVectorPdf(invoice, businessInput, invoiceCopy = 'O
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.5);
     doc.setTextColor(...mutedText);
-    doc.text('Generated via TPS BATTERYS HOUSE GST Billing System • Computer Generated Tax Invoice', margin + 2, pageHeight - 5);
+    doc.text(`Generated via ${business?.businessName || SHOP_NAME} GST Billing System • Computer Generated Tax Invoice`, margin + 2, pageHeight - 5);
     doc.text(`Page ${p} of ${totalPages}`, rightEdge - 2, pageHeight - 5, { align: 'right' });
   }
 

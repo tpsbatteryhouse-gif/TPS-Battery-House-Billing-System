@@ -1,6 +1,7 @@
 import React from 'react';
 import { BatteryCharging, ShieldAlert, Loader2, Info } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
+import { SHOP_NAME } from '../../utils/branding.js';
 
 export default function LoginPage({ business }) {
   const { signInWithGoogle, isSigningIn, authError, setAuthError } = useAuth();
@@ -27,7 +28,7 @@ export default function LoginPage({ business }) {
 
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              {business?.businessName || 'TPS BATTERYS HOUSE'}
+              {business?.businessName || SHOP_NAME}
             </h1>
             <p className="text-xs text-amber-400 font-mono font-medium pt-0.5">
               GST Billing & Store Management System

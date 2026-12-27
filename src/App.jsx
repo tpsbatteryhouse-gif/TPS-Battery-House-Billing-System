@@ -36,8 +36,12 @@ import { DEFAULT_BUSINESS_ID, AUTH_STATUS } from './context/authConstants';
 import { useProductCatalog } from './hooks/useProductCatalog';
 import { useCustomers } from './hooks/useCustomers';
 import { useInvoices } from './hooks/useInvoices';
+import { useAuditActor } from './hooks/useAuditActor';
 import { useBusinessSettings } from './hooks/useBusinessSettings';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import { SHOP_NAME, resolveInvoiceBusiness } from './utils/branding';
+import { checkBillForRole } from './utils/invoiceGuards';
+import { logDeniedAttempt } from './firebase/services/auditService';
 
 function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyncStatus }) {
   const { user, member, permissions, signOutUser } = useAuth();
@@ -59,6 +63,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     refreshInvoices,
     peekNextInvoiceNumber,
   } = useInvoices(DEFAULT_BUSINESS_ID, business);
+  const actor = useAuditActor();
 
   // Current Active Invoice for Generator / Live Editor
   const [invoice, setInvoice] = useState(() => {
@@ -199,6 +204,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       qty: 1,
       unit: product.unit || catCfg.defaultUnit || 'Nos',
       rate: Number(product.sellingPrice) || 0,
+      ...(product.id ? { productId: product.id } : {}),
       isTaxInclusive: product.isTaxInclusive !== undefined ? Boolean(product.isTaxInclusive) : false,
       gstRate: product.gstRate !== undefined && product.gstRate !== null && product.gstRate !== '' ? Number(product.gstRate) : (catCfg.defaultGstRate ?? 28),
     };
@@ -253,6 +259,38 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     if (!validation.isValid) {
       showToast(validation.errorSummary || 'Please add at least one product or service before saving.', 'error');
       return false;
+    }
+
+    // Staff limits. Issued bills: admin only. New bills: saved prices, no discount, no manual round-off.
+    // (The admin is trusted; staff attempts are recorded in the audit log.)
+    const lifecycleNow = getInvoiceLifecycle(invoice, invoices);
+    if (lifecycleNow === 'issued_pending' || lifecycleNow === 'issued_final') {
+      const originalDoc = invoices.find((i) => i && i.id && i.id === invoice.id) || invoice;
+      const permCheck = canUserEditIssuedInvoice(member, originalDoc);
+      if (!permCheck.allowed) {
+        logDeniedAttempt({
+          actor,
+          action: 'invoice.update.denied',
+          targetCollection: 'invoices',
+          targetId: invoice.id,
+          summary: `Tried to change issued bill ${originalDoc.invoiceNumber || invoice.id}`,
+        });
+        showToast(permCheck.reason, 'error');
+        return false;
+      }
+    } else {
+      const billCheck = checkBillForRole(member?.role, invoice, catalog);
+      if (!billCheck.allowed) {
+        logDeniedAttempt({
+          actor,
+          action: 'invoice.create.denied',
+          targetCollection: 'invoices',
+          targetId: invoice.id,
+          summary: billCheck.violations.slice(0, 3).join(' ').slice(0, 480),
+        });
+        showToast(billCheck.reason, 'error');
+        return false;
+      }
     }
 
     setIsSaving(true);
@@ -310,7 +348,15 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       });
       const errorCode = err?.code;
       let displayMessage = err?.message || 'Unknown persistence failure.';
-      if (errorCode === 'permission-denied') {
+      if (errorCode === 'permission-denied' && err?.name !== 'PermissionDeniedError') {
+        // Firestore rules refused the write: record the attempt (best effort)
+        logDeniedAttempt({
+          actor,
+          action: 'invoice.save.denied',
+          targetCollection: 'invoices',
+          targetId: invoice?.id,
+          summary: 'Firestore rules refused this bill save',
+        });
         displayMessage = 'Permission denied: Please ensure you are an active staff member and that the financial year counter has been initialized by an administrator.';
       }
       showToast(`Error saving invoice: ${displayMessage}`, 'error');
@@ -318,7 +364,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, invoice, totals.netPayable, saveInvoice, showToast, setInvoices]);
+  }, [isSaving, invoice, invoices, catalog, member, actor, totals.netPayable, saveInvoice, showToast, setInvoices]);
 
   // Dedicated Draft & Issued Invoice Persistence Handler (Save for later)
   const handleSaveDraftInEditor = useCallback(async () => {
@@ -481,11 +527,14 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
   };
 
   // Direct & Vector Print Workflow
-  const handlePrint = async () => {
+  // Prints the given bill record. Save & Print passes the SAVED bill here: the React state
+  // captured by this closure still holds the preview number until the next render, so
+  // printing `invoice` right after a save would show the preview number, not the final one.
+  const printInvoiceRecord = async (record) => {
     if (isPrinting) return;
 
     // Validate invoice form state before printing
-    const validation = validateInvoiceBeforePrint(invoice);
+    const validation = validateInvoiceBeforePrint(record);
     if (!validation.isValid) {
       showToast(validation.errorSummary || 'Please add at least one product or service before printing.', 'error');
       return false;
@@ -494,8 +543,11 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     setIsPrinting(true);
     try {
       const invoiceToPrint = {
-        ...invoice,
-        netPayable: totals.netPayable,
+        ...record,
+        netPayable: calculateInvoiceTotals(
+          record,
+          resolveInvoiceBusiness(record, business)?.stateCode || '32'
+        ).netPayable,
       };
       setInvoice(invoiceToPrint);
 
@@ -504,7 +556,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     } catch (err) {
       console.warn('Dedicated vector print error, falling back to direct window.print():', err);
       // Even in fallback, never print if validation failed
-      const reValidation = validateInvoiceBeforePrint(invoice);
+      const reValidation = validateInvoiceBeforePrint(record);
       if (reValidation.isValid) {
         window.print();
       } else {
@@ -514,6 +566,8 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       setIsPrinting(false);
     }
   };
+
+  const handlePrint = () => printInvoiceRecord(invoice);
 
   // Download PDF (lazy loads html2canvas and jsPDF on demand)
   const handleDownloadPdf = async () => {
@@ -555,7 +609,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       .map((it) => `• ${it.name} (Qty: ${it.qty})`)
       .join('\n');
 
-    let text = `*TPS BATTERYS HOUSE - TAX INVOICE*\n`;
+    let text = `*${SHOP_NAME} - TAX INVOICE*\n`;
     text += `Invoice No: ${invoice.invoiceNumber}\n`;
     text += `Date: ${invoice.invoiceDate}\n`;
     text += `Customer: ${invoice.customer?.name || 'Customer'}\n\n`;
@@ -568,7 +622,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     text += `GSTIN: ${business.gstin}\n`;
     text += `Padinarangadi, Koottanad Road, Thrithala, Palakkad\n`;
     text += `Contact: ${business.phone}\n`;
-    text += `Thank you for choosing TPS BATTERYS HOUSE!`;
+    text += `Thank you for choosing ${SHOP_NAME}!`;
 
     const encoded = encodeURIComponent(text);
     const url = cleanPhone
@@ -664,6 +718,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         onPrint={handlePrint}
+                        onPrintSaved={printInvoiceRecord}
                         isPrinting={isPrinting}
                         onDownloadPdf={handleDownloadPdf}
                         isPdfGenerating={isPdfGenerating}
@@ -840,6 +895,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         onPrint={handlePrint}
+                        onPrintSaved={printInvoiceRecord}
                         onDownloadPdf={handleDownloadPdf}
                         isPdfGenerating={isPdfGenerating}
                         onShareWhatsApp={handleShareWhatsApp}
