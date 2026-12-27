@@ -39,6 +39,7 @@ const STAT_CONFIG = {
 };
 
 export default function Dashboard({
+  shopName = SHOP_NAME,
   invoices = [],
   onNewInvoice,
   onOpenInvoice,
@@ -237,7 +238,7 @@ export default function Dashboard({
     const custName = inv.customer?.name || 'Valued Customer';
     const billNo = inv.invoiceNumber || 'Bill';
     const amt = money(inv.netPayable);
-    const msg = `Dear ${custName}, this is a friendly payment reminder from ${SHOP_NAME} regarding ${billNo} for the amount of ${amt}. Please arrange for settlement at your convenience. Thank you!`;
+    const msg = `Dear ${custName}, this is a friendly payment reminder from ${shopName} regarding ${billNo} for the amount of ${amt}. Please arrange for settlement at your convenience. Thank you!`;
     const url =
       phone.length >= 10
         ? `https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(msg)}`
@@ -261,7 +262,7 @@ export default function Dashboard({
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-[#F2A516] uppercase tracking-wider flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              {SHOP_NAME.toUpperCase()} • SHOP PORTAL
+              {shopName.toUpperCase()} • SHOP PORTAL
             </span>
             <span className="text-slate-500">•</span>
             <span className="text-xs sm:text-sm text-[#A8A294]">

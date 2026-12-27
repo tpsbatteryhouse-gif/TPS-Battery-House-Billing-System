@@ -39,12 +39,18 @@ import { useInvoices } from './hooks/useInvoices';
 import { useAuditActor } from './hooks/useAuditActor';
 import { useBusinessSettings } from './hooks/useBusinessSettings';
 import ProtectedRoute from './components/auth/ProtectedRoute';
-import { SHOP_NAME, resolveInvoiceBusiness } from './utils/branding';
+import { getShopName, resolveInvoiceBusiness } from './utils/branding';
 import { checkBillForRole } from './utils/invoiceGuards';
 import { logDeniedAttempt } from './firebase/services/auditService';
 
 function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyncStatus }) {
   const { user, member, permissions, signOutUser } = useAuth();
+  const shopName = getShopName(business);
+
+  useEffect(() => {
+    document.title = `${shopName} - GST Billing & Tax Invoice Generator`;
+  }, [shopName]);
+
   // Navigation View: 'dashboard' | 'invoices' | 'editor'
   const [activeView, setActiveView] = useState('dashboard');
   const lastSavedSnapshotRef = useRef(null);
@@ -609,7 +615,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       .map((it) => `• ${it.name} (Qty: ${it.qty})`)
       .join('\n');
 
-    let text = `*${SHOP_NAME} - TAX INVOICE*\n`;
+    let text = `*${shopName} - TAX INVOICE*\n`;
     text += `Invoice No: ${invoice.invoiceNumber}\n`;
     text += `Date: ${invoice.invoiceDate}\n`;
     text += `Customer: ${invoice.customer?.name || 'Customer'}\n\n`;
@@ -622,7 +628,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     text += `GSTIN: ${business.gstin}\n`;
     text += `Padinarangadi, Koottanad Road, Thrithala, Palakkad\n`;
     text += `Contact: ${business.phone}\n`;
-    text += `Thank you for choosing ${SHOP_NAME}!`;
+    text += `Thank you for choosing ${shopName}!`;
 
     const encoded = encodeURIComponent(text);
     const url = cleanPhone
@@ -666,6 +672,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
             {/* VIEW 1: HOME DASHBOARD */}
             {activeView === 'dashboard' && (
               <Dashboard
+                shopName={shopName}
                 invoices={invoices}
                 onNewInvoice={handleStartNewInvoice}
                 onOpenInvoice={handleOpenInvoiceInEditor}
@@ -1062,6 +1069,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
           {/* User Profile Modal */}
           <UserProfileModal
+            shopName={shopName}
             isOpen={isProfileOpen}
             onClose={() => setIsProfileOpen(false)}
             onSignOut={signOutUser}

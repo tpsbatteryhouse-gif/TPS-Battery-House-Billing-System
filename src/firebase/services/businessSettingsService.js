@@ -418,7 +418,6 @@ export function sanitizeBusinessSettingsForFirestore(rawSettings, user = null, i
   // UPI Map & Aliases
   const rawUpi = rawSettings.upi || {};
   const upiId = String(rawUpi.upiId || rawSettings.upiId || '').trim();
-  const upiMerchant = String(rawUpi.merchantName || rawSettings.merchantName || sanitized.businessName).trim();
   const upiEnabled = rawUpi.enabled !== undefined ? Boolean(rawUpi.enabled) : true;
   const upiShowQr = rawUpi.showQrOnInvoice !== undefined ? Boolean(rawUpi.showQrOnInvoice) : true;
 
@@ -428,7 +427,7 @@ export function sanitizeBusinessSettingsForFirestore(rawSettings, user = null, i
 
   sanitized.upi = {
     upiId: upiId.slice(0, 100),
-    merchantName: upiMerchant.slice(0, 150),
+    merchantName: sanitized.businessName, // the UPI QR label follows the shop name
     enabled: upiEnabled,
     showQrOnInvoice: upiShowQr,
   };
@@ -548,7 +547,7 @@ export function normalizeBusinessSettings(docData) {
   merged.businessName = normalizeShopName(merged.businessName);
   merged.legalName = String(merged.legalName || '').trim() || LEGAL_NAME;
   merged.bank.accountHolder = String(merged.bank.accountHolder || '').trim() || LEGAL_NAME;
-  merged.upi.merchantName = normalizeShopName(merged.upi.merchantName);
+  merged.upi.merchantName = merged.businessName;
   merged.invoiceSettings.footerText = replaceLegacyShopName(merged.invoiceSettings.footerText);
 
   // Ensure flat compatibility properties match

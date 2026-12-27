@@ -1,8 +1,8 @@
 /**
  * Single source of truth for the shop's public brand name.
  *
- * SHOP_NAME     - what staff and customers see: logo text, page title, header,
- *                 login, invoice, PDF, UPI QR label, WhatsApp messages, defaults.
+ * SHOP_NAME     - the default shop name. Screens and bills show the Trade Name / Store
+ *                 Name from Settings (see getShopName) and use this until one is saved.
  * LEGAL_NAME    - the registered legal name / bank account holder. This is NOT the
  *                 shop brand and must not be renamed (bank and GST records use it).
  * LEGACY_SHOP_NAMES - canonical spellings the old brand was stored or typed with.
@@ -50,57 +50,43 @@ export function formatDisplayName(name, fallback = 'Staff Member') {
 }
 
 /** Replaces any legacy spelling of the shop name inside free text (e.g. a footer or note). */
-export function replaceLegacyShopName(text) {
+export function replaceLegacyShopName(text, shopName = SHOP_NAME) {
   if (typeof text !== 'string') return text;
-  return text.replace(LEGACY_NAME_GLOBAL_RE, SHOP_NAME);
+  return text.replace(LEGACY_NAME_GLOBAL_RE, () => shopName);
+}
+
+/** The shop name to show: Trade Name / Store Name from Settings, or SHOP_NAME while it is not set. */
+export function getShopName(business) {
+  return normalizeShopName(String(business?.businessName ?? '').trim()) || SHOP_NAME;
 }
 
 /**
  * Picks the business block to render on a bill (preview, print, PDF).
- * Always returns a copy without mutating the saved `businessSnapshot` or
- * `liveBusiness`. Legacy shop names in display fields (`businessName`,
- * `merchantName`, `upi.merchantName`, `footerText`, `invoiceSettings.footerText`,
- * `notes`) are mapped to SHOP_NAME. `legalName` and bank account holder fields
- * are left untouched.
+ *
+ * The shop name always follows Settings, on saved bills too. Everything else on a
+ * saved bill (GSTIN, address, phone, bank, legal name) stays as it was when the
+ * bill was made. Returns a copy: the saved `businessSnapshot` is never changed.
  */
 export function resolveInvoiceBusiness(invoice, liveBusiness) {
   const source = invoice?.businessSnapshot || liveBusiness;
   if (!source || typeof source !== 'object') return source;
 
-  const resolved = { ...source };
+  const shopName = getShopName(liveBusiness?.businessName ? liveBusiness : source);
+  const resolved = { ...source, businessName: shopName };
 
-  if (resolved.businessName) {
-    resolved.businessName = normalizeShopName(resolved.businessName);
-  } else {
-    resolved.businessName = SHOP_NAME;
-  }
-
-  if (typeof resolved.merchantName === 'string') {
-    resolved.merchantName = normalizeShopName(resolved.merchantName);
-  }
+  if ('merchantName' in resolved) resolved.merchantName = shopName;
   if (resolved.upi && typeof resolved.upi === 'object') {
-    resolved.upi = {
-      ...resolved.upi,
-      ...(typeof resolved.upi.merchantName === 'string'
-        ? { merchantName: normalizeShopName(resolved.upi.merchantName) }
-        : {}),
-    };
+    resolved.upi = { ...resolved.upi, merchantName: shopName };
   }
 
-  if (typeof resolved.footerText === 'string') {
-    resolved.footerText = replaceLegacyShopName(resolved.footerText);
+  for (const key of ['footerText', 'notes']) {
+    if (key in resolved) resolved[key] = replaceLegacyShopName(resolved[key], shopName);
   }
   if (resolved.invoiceSettings && typeof resolved.invoiceSettings === 'object') {
-    resolved.invoiceSettings = {
-      ...resolved.invoiceSettings,
-      ...(typeof resolved.invoiceSettings.footerText === 'string'
-        ? { footerText: replaceLegacyShopName(resolved.invoiceSettings.footerText) }
-        : {}),
-    };
-  }
-
-  if (typeof resolved.notes === 'string') {
-    resolved.notes = replaceLegacyShopName(resolved.notes);
+    resolved.invoiceSettings = { ...resolved.invoiceSettings };
+    if ('footerText' in resolved.invoiceSettings) {
+      resolved.invoiceSettings.footerText = replaceLegacyShopName(resolved.invoiceSettings.footerText, shopName);
+    }
   }
 
   return resolved;

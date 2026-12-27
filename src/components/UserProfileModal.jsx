@@ -14,7 +14,7 @@ import { ROLE_CONFIG } from '../utils/permissions';
 import { MOCK_USER } from '../data/mockData';
 import { SHOP_NAME, formatDisplayName } from '../utils/branding.js';
 
-export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
+export default function UserProfileModal({ shopName = SHOP_NAME, isOpen, onClose, onSignOut }) {
   const [copied, setCopied] = useState(false);
   const authContext = useAuth();
   const user = authContext?.user;
@@ -164,7 +164,7 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
             <div className="space-y-1.5 text-slate-300">
               <div className="flex items-center gap-2">
                 <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="font-semibold text-white">{SHOP_NAME}</span>
+                <span className="font-semibold text-white">{shopName}</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 {roleCfg.description}

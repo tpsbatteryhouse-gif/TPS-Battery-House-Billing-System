@@ -7,6 +7,7 @@ import {
   normalizeShopName,
   formatDisplayName,
   replaceLegacyShopName,
+  getShopName,
   resolveInvoiceBusiness,
 } from '../src/utils/branding.js';
 import {
@@ -177,6 +178,44 @@ describe('Branding', () => {
     const resolvedDraft = resolveInvoiceBusiness({}, live);
     assert.equal(resolvedDraft.businessName, SHOP_NAME);
     assert.equal(resolvedDraft === live, false);
+  });
+
+  it('saved bills, new bills and the UPI label show the store name from Settings, whatever it is', () => {
+    for (const businessName of ['TPS POWER HOUSE', 'Some New Shop']) {
+      const live = normalizeBusinessSettings({
+        ...DEFAULT_BUSINESS_SETTINGS,
+        businessName,
+        gstin: '32EUKPP7596E1Z3',
+        upi: { upiId: 'a@upi', merchantName: 'TPS BATTERYS HOUSE' },
+      });
+      const savedBill = {
+        businessSnapshot: {
+          businessName: SHOP_NAME,
+          legalName: LEGAL_NAME,
+          accountName: LEGAL_NAME,
+          gstin: '32DIUPP1211B2ZN',
+          email: 'old@example.com',
+          upiId: 'old@upi',
+        },
+      };
+      const saved = resolveInvoiceBusiness(savedBill, live);
+      assert.equal(saved.businessName, businessName);
+      assert.equal(savedBill.businessSnapshot.businessName, SHOP_NAME);
+      for (const key of ['legalName', 'accountName', 'gstin', 'email', 'upiId']) {
+        assert.equal(saved[key], savedBill.businessSnapshot[key]);
+      }
+
+      const fresh = resolveInvoiceBusiness({}, live);
+      assert.equal(fresh.businessName, businessName);
+      assert.equal(fresh.upi.merchantName, businessName);
+      assert.equal(getShopName(live), businessName);
+    }
+  });
+
+  it('falls back to the bill name, then SHOP_NAME, while Settings are not loaded', () => {
+    assert.equal(resolveInvoiceBusiness({ businessSnapshot: { businessName: 'Bill Name' } }, null).businessName, 'Bill Name');
+    assert.equal(getShopName(null), SHOP_NAME);
+    assert.equal(getShopName({ businessName: '  ' }), SHOP_NAME);
   });
 });
 

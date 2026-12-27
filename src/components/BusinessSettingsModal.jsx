@@ -19,7 +19,7 @@ import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_SETTINGS } from '../firebase/services/businessSettingsService.js';
 import { buildUpiUri } from '../utils/gstCalculations.js';
 import UpiQrCode from './UpiQrCode.jsx';
-import { SHOP_NAME, LEGAL_NAME, normalizeShopName } from '../utils/branding.js';
+import { SHOP_NAME, LEGAL_NAME, getShopName } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -130,7 +130,7 @@ function BusinessSettingsContent({
   const isUpiValid = !upiIdValue || UPI_REGEX.test(upiIdValue);
 
   // Live UPI URI for QR Preview
-  const previewMerchant = normalizeShopName(formData.upi?.merchantName || formData.businessName || SHOP_NAME);
+  const previewMerchant = getShopName(formData);
   const liveUpiUri = upiIdValue && isUpiValid
     ? buildUpiUri(upiIdValue, previewMerchant, 1000, 'PREVIEW-SAMPLE')
     : null;
@@ -816,15 +816,13 @@ function BusinessSettingsContent({
 
                   <div className="space-y-1">
                     <label htmlFor="merchantName" className="text-slate-300 font-medium">
-                      Payee / Merchant Display Name
+                      Payee / Merchant Display Name (same as Store Name)
                     </label>
                     <input
                       id="merchantName"
                       type="text"
-                      disabled={!canEdit}
-                      value={formData.upi?.merchantName || formData.businessName || ''}
-                      onChange={(e) => handleUpiChange('merchantName', e.target.value)}
-                      placeholder={SHOP_NAME}
+                      disabled
+                      value={previewMerchant}
                       className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
