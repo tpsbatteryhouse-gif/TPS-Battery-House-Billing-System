@@ -215,6 +215,17 @@ describe('Audit helpers', () => {
     assert.deepEqual(diffFields(before, after), ['b', 'c']);
   });
 
+  it('diffFields ignores defaults being filled in and item normalisation', () => {
+    const before = { paymentStatus: 'Pending', items: [{ name: 'A', qty: 1, rate: 10 }] };
+    const after = {
+      paymentStatus: 'Pending', additionalDiscount: 0, roundOffManual: null, note: '',
+      items: [{ name: 'A', qty: 1, rate: 10, discount: 0, specs: {}, id: 'item-xyz', category: 'battery' }],
+    };
+    assert.deepEqual(diffFields(before, after), []);
+    const priced = { ...after, items: [{ ...after.items[0], rate: 9 }] };
+    assert.deepEqual(diffFields(before, priced), ['items']);
+  });
+
   it('describeChange shows values only for allow-listed keys', () => {
     const { fields, summary } = describeChange(
       { paymentStatus: 'Pending', accountNumber: '12345678901', netPayable: 100 },

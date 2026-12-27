@@ -52,13 +52,31 @@ function clip(text, max) {
   return String(text ?? '').slice(0, max);
 }
 
-/** Keys whose value differs between two plain objects (shallow, JSON comparison). */
+const ITEM_KEYS = ['name', 'productId', 'qty', 'rate', 'discount', 'gstRate', 'isTaxInclusive', 'hsn'];
+
+/** Missing, null, 0, false and '' all mean "nothing set": filling a default is not a change. */
+const isBlank = (v) => v === undefined || v === null || v === 0 || v === false || v === '';
+
+/** Only the fields that change what the customer pays, so normalising an item is not logged. */
+function comparable(key, value) {
+  if (key === 'items' && Array.isArray(value)) {
+    return value.map((it) => Object.fromEntries(ITEM_KEYS.map((k) => [k, isBlank(it?.[k]) ? null : it[k]])));
+  }
+  return value ?? null;
+}
+
+/** Keys whose value really differs between two plain objects (shallow, JSON comparison). */
 export function diffFields(before = {}, after = {}, { ignore = [] } = {}) {
   const skip = new Set(['updatedAt', 'updatedBy', 'savedAt', ...ignore]);
   const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
   return [...keys]
     .filter((k) => !skip.has(k))
-    .filter((k) => JSON.stringify(before?.[k] ?? null) !== JSON.stringify(after?.[k] ?? null))
+    .filter((k) => {
+      const a = before?.[k];
+      const b = after?.[k];
+      if (isBlank(a) && isBlank(b)) return false;
+      return JSON.stringify(comparable(k, a)) !== JSON.stringify(comparable(k, b));
+    })
     .sort();
 }
 

@@ -362,6 +362,7 @@ export default function InvoiceForm({
             itemErrors={itemErrors}
             priceLocked={priceLocked}
             canGiveDiscount={canGiveDiscount}
+            catalog={catalog}
           />
 
           {/* Step 3: How is the customer paying? */}
