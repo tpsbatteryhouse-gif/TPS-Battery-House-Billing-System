@@ -49,6 +49,9 @@ Pending is a *new bill* and is allowed; changing it afterwards is admin-only.
    discount and manual round-off *are* blocked in rules. The audit log will not record such a direct write.
    Mitigation: review bills periodically; if this becomes a real risk, add a server-side check (Cloud Function or
    callable) as a separate project.
+   Two more ways for staff to lower a bill that the rules cannot see: the **old battery value**
+   (`scrapExchange.amount`) is allowed by design and has no cap, and the app checks prices against the
+   catalog copy cached in the browser, which a determined user could alter locally.
 2. **Denied attempts are logged by the app, not by rules.** Rules cannot write documents. A staff member
    using a modified client can simply not log, or can write extra `denied` entries about themselves
    (there is no rate limit). They cannot forge another user, another role, an `allowed` result or a timestamp.

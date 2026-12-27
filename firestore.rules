@@ -586,6 +586,13 @@ service cloud.firestore {
       let target = /databases/$(database)/documents/businesses/$(businessId)/$(data.targetCollection)/$(data.targetId);
       return ('targetCollection' in data) && ('targetId' in data) &&
         data.targetCollection in ['invoices', 'products', 'settings'] &&
+        // The action name must belong to the target (invoice.* -> invoices, etc.),
+        // so an entry cannot describe a settings change as an invoice action.
+        (
+          (data.targetCollection == 'invoices' && data.action.matches('^invoice[.].*')) ||
+          (data.targetCollection == 'products' && data.action.matches('^product[.].*')) ||
+          (data.targetCollection == 'settings' && data.action.matches('^settings[.].*'))
+        ) &&
         (
           (!exists(target) && existsAfter(target)) ||
           (exists(target) && !existsAfter(target)) ||

@@ -403,6 +403,17 @@ describe('Admin-only billing controls and audit log (rules, emulator)', () => {
       await assertFails(mk({ actorRole: 'cashier' }));
     });
 
+    it('admin: an action name that does not belong to the target collection is DENIED', async () => {
+      const db = as(USERS.admin);
+      const batch = writeBatch(db);
+      batch.update(biz(db, 'products', 'prod-1'), { sellingPrice: 13000 });
+      batch.set(
+        doc(bizCol(db, 'audit_logs')),
+        auditEntry(USERS.admin, { action: 'invoice.markPaid', targetCollection: 'products', targetId: 'prod-1' }),
+      );
+      await assertFails(batch.commit());
+    });
+
     it('admin: extra unknown fields in a log entry are DENIED', async () => {
       const db = as(USERS.admin);
       const batch = writeBatch(db);

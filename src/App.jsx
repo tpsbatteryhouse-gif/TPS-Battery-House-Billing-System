@@ -38,7 +38,7 @@ import { useCustomers } from './hooks/useCustomers';
 import { useInvoices } from './hooks/useInvoices';
 import { useBusinessSettings } from './hooks/useBusinessSettings';
 import ProtectedRoute from './components/auth/ProtectedRoute';
-import { SHOP_NAME } from './utils/branding';
+import { SHOP_NAME, resolveInvoiceBusiness } from './utils/branding';
 import { checkBillForRole } from './utils/invoiceGuards';
 import { logDeniedAttempt } from './firebase/services/auditService';
 
@@ -543,7 +543,10 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     try {
       const invoiceToPrint = {
         ...record,
-        netPayable: calculateInvoiceTotals(record, business?.stateCode || '32').netPayable,
+        netPayable: calculateInvoiceTotals(
+          record,
+          resolveInvoiceBusiness(record, business)?.stateCode || '32'
+        ).netPayable,
       };
       setInvoice(invoiceToPrint);
 
