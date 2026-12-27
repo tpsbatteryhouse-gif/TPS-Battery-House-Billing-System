@@ -127,3 +127,24 @@ Defined in [`src/utils/categories.js`](../src/utils/categories.js):
 | `enabled` | `Boolean` | Yes | Flag indicating whether old battery scrap buyback was applied. |
 | `description` | `String` | No | Scrap battery model or capacity (e.g., `'Old 150Ah Scrap Battery Buyback'`). |
 | `amount` | `Number` | Yes | Scrap trade-in allowance deducted from invoice total in ₹ (must be >= 0). |
+
+---
+
+## Audit Log Entry (`businesses/{businessId}/audit_logs/{logId}`)
+
+Append-only. Read: admin only. Never updated or deleted. See [SECURITY_AND_LIMITATIONS.md](SECURITY_AND_LIMITATIONS.md).
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `actorUid` | `String` | Yes | Firebase uid of the user. Must equal the signed-in user. |
+| `actorRole` | `String` | Yes | `admin` \| `manager` \| `cashier`. Must equal the user's membership role. |
+| `action` | `String` (1-64) | Yes | e.g. `invoice.markPaid`, `invoice.update`, `invoice.cancel`, `product.priceChange`, `settings.update`, or any of these with `.denied`. |
+| `outcome` | `String` | Yes | `allowed` (admin only, same batch as the change) \| `denied` (written by the app). |
+| `createdAt` | `Timestamp` | Yes | Server time (`request.time`). |
+| `targetCollection` | `String` | Admin entries | `invoices` \| `products` \| `settings`. |
+| `targetId` | `String` | Admin entries | Document id the change applies to. |
+| `summary` | `String` (<=500) | No | Plain-language description. No bank/UPI/phone values. |
+| `changedFields` | `List<String>` (<=40) | No | Names of fields that changed. |
+
+New invoice fields: items added from the catalog carry `productId` (used to check the saved price).
+
