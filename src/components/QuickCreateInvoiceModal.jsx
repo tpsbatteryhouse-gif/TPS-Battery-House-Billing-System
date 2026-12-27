@@ -26,6 +26,7 @@ import {
 } from '../utils/categories';
 import { ITEM_PRESETS } from '../utils/defaults';
 import { calculateInvoiceTotals } from '../utils/gstCalculations';
+import { SHOP_NAME } from '../utils/branding.js';
 
 function getInitialFormState(nextInvoiceNumber) {
   const now = new Date();
@@ -55,7 +56,7 @@ function getInitialFormState(nextInvoiceNumber) {
         warranty: '36 Months',
       },
     ],
-    notes: 'Thank you for choosing TPS BATTERYS HOUSE.',
+    notes: `Thank you for choosing ${SHOP_NAME}.`,
   };
 }
 

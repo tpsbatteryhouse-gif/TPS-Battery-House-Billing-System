@@ -38,6 +38,7 @@ import { useCustomers } from './hooks/useCustomers';
 import { useInvoices } from './hooks/useInvoices';
 import { useBusinessSettings } from './hooks/useBusinessSettings';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import { SHOP_NAME } from './utils/branding';
 
 function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyncStatus }) {
   const { user, member, permissions, signOutUser } = useAuth();
@@ -555,7 +556,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       .map((it) => `• ${it.name} (Qty: ${it.qty})`)
       .join('\n');
 
-    let text = `*TPS BATTERYS HOUSE - TAX INVOICE*\n`;
+    let text = `*${SHOP_NAME} - TAX INVOICE*\n`;
     text += `Invoice No: ${invoice.invoiceNumber}\n`;
     text += `Date: ${invoice.invoiceDate}\n`;
     text += `Customer: ${invoice.customer?.name || 'Customer'}\n\n`;
@@ -568,7 +569,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     text += `GSTIN: ${business.gstin}\n`;
     text += `Padinarangadi, Koottanad Road, Thrithala, Palakkad\n`;
     text += `Contact: ${business.phone}\n`;
-    text += `Thank you for choosing TPS BATTERYS HOUSE!`;
+    text += `Thank you for choosing ${SHOP_NAME}!`;
 
     const encoded = encodeURIComponent(text);
     const url = cleanPhone

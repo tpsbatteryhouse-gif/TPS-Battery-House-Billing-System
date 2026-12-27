@@ -20,6 +20,7 @@ import {
   getPendingRegistration,
   submitPendingRegistration,
 } from '../../firebase/services/staffService';
+import { SHOP_NAME } from '../../utils/branding.js';
 
 export default function UnauthorizedPage({ business }) {
   const { user, authStatus, signOutUser, refreshMembership } = useAuth();
@@ -236,7 +237,7 @@ export default function UnauthorizedPage({ business }) {
                 </div>
                 <p className="text-[11.5px] text-slate-400 leading-relaxed">
                   Click below to submit your Google identity directly to the{' '}
-                  <strong className="text-slate-200">{business?.businessName || 'TPS BATTERYS HOUSE'}</strong> admin queue for role assignment.
+                  <strong className="text-slate-200">{business?.businessName || SHOP_NAME}</strong> admin queue for role assignment.
                 </p>
                 {reqError && <p className="text-[11px] text-red-400">{reqError}</p>}
                 <button
@@ -262,7 +263,7 @@ export default function UnauthorizedPage({ business }) {
             </div>
             <p className="text-[11.5px] text-slate-400 leading-relaxed">
               If you believe this suspension is in error or need reactivation, please contact the store administrator of{' '}
-              <strong className="text-slate-200">{business?.businessName || 'TPS BATTERYS HOUSE'}</strong>.
+              <strong className="text-slate-200">{business?.businessName || SHOP_NAME}</strong>.
             </p>
           </div>
         )}

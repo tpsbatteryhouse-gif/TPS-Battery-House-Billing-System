@@ -8,6 +8,7 @@ import {
   TRANSACTION_TYPE_CONFIG,
 } from '../utils/categories.js';
 import UpiQrCode from './UpiQrCode';
+import { SHOP_NAME, resolveInvoiceBusiness } from '../utils/branding.js';
 
 /**
  * Traditional Accounting GST Tax Invoice Template
@@ -22,7 +23,7 @@ import UpiQrCode from './UpiQrCode';
  * 7. Bordered Bottom Grid: Terms & Conditions + Operator Stamp (Left), UPI Scan to Pay QR (Middle), Authorized Signatory (Right)
  */
 export default function InvoicePreview({ invoice, business: propBusiness, invoiceCopy = 'Original for Buyer' }) {
-  const business = invoice?.businessSnapshot || propBusiness;
+  const business = resolveInvoiceBusiness(invoice, propBusiness);
   const totals = calculateInvoiceTotals(invoice, business?.stateCode || '32');
   // Authoritative single source of truth:
   // Derived directly from calculateInvoiceTotals to guarantee 100% agreement between
@@ -108,7 +109,7 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
           <div className="flex flex-col sm:flex-row justify-between items-start gap-2">
             <div className="space-y-0.5">
               <h1 className="text-xl font-black tracking-tight text-black uppercase">
-                {business.businessName || 'TPS BATTERYS HOUSE'}
+                {business.businessName || SHOP_NAME}
               </h1>
               {business.tagline && (
                 <div className="text-[9.5px] font-bold text-slate-800 tracking-wide uppercase">
@@ -582,7 +583,7 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
           {/* Authorized Signatory (Right) */}
           <div className="col-span-12 sm:col-span-3 p-2.5 flex flex-col justify-between text-right">
             <div className="font-bold text-[10px] text-black uppercase">
-              For {business.businessName || 'TPS BATTERYS HOUSE'}
+              For {business.businessName || SHOP_NAME}
             </div>
 
             <div className="my-5">
@@ -598,7 +599,7 @@ export default function InvoicePreview({ invoice, business: propBusiness, invoic
 
       {/* Print Safe Footer */}
       <div className="mt-1.5 flex justify-between items-center text-[8px] text-slate-500 px-1 print:text-[7.5px]">
-        <div>TPS BATTERYS HOUSE GST Billing System • Computer Generated Tax Invoice</div>
+        <div>{business.businessName || SHOP_NAME} GST Billing System • Computer Generated Tax Invoice</div>
         <div>Page 1 of 1</div>
       </div>
     </div>

@@ -19,6 +19,7 @@ import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_SETTINGS } from '../firebase/services/businessSettingsService.js';
 import { buildUpiUri } from '../utils/gstCalculations.js';
 import UpiQrCode from './UpiQrCode.jsx';
+import { SHOP_NAME, LEGAL_NAME } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -129,7 +130,7 @@ function BusinessSettingsContent({
   const isUpiValid = !upiIdValue || UPI_REGEX.test(upiIdValue);
 
   // Live UPI URI for QR Preview
-  const previewMerchant = formData.upi?.merchantName || formData.businessName || 'TPS BATTERYS HOUSE';
+  const previewMerchant = formData.upi?.merchantName || formData.businessName || SHOP_NAME;
   const liveUpiUri = upiIdValue && isUpiValid
     ? buildUpiUri(upiIdValue, previewMerchant, 1000, 'PREVIEW-SAMPLE')
     : null;
@@ -186,7 +187,7 @@ function BusinessSettingsContent({
 
   const handleResetDefaults = () => {
     if (!canEdit) return;
-    if (window.confirm('Reset business information to official TPS BATTERYS HOUSE defaults?')) {
+    if (window.confirm('Reset business information to official ' + SHOP_NAME + ' defaults?')) {
       setFormData({ ...DEFAULT_BUSINESS_SETTINGS });
     }
   };
@@ -646,7 +647,7 @@ function BusinessSettingsContent({
                         handleBankChange('accountHolder', e.target.value);
                         handleRootChange('accountName', e.target.value);
                       }}
-                      placeholder="TPS BATTERYS HOUSE"
+                      placeholder={LEGAL_NAME}
                       className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
@@ -823,7 +824,7 @@ function BusinessSettingsContent({
                       disabled={!canEdit}
                       value={formData.upi?.merchantName || formData.businessName || ''}
                       onChange={(e) => handleUpiChange('merchantName', e.target.value)}
-                      placeholder="TPS BATTERYS HOUSE"
+                      placeholder={SHOP_NAME}
                       className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
@@ -935,7 +936,7 @@ function BusinessSettingsContent({
                     disabled={!canEdit}
                     value={formData.invoiceSettings?.footerText || ''}
                     onChange={(e) => handleInvoiceSettingsChange('footerText', e.target.value)}
-                    placeholder="Thank you for choosing TPS BATTERYS HOUSE."
+                    placeholder={`Thank you for choosing ${SHOP_NAME}.`}
                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>

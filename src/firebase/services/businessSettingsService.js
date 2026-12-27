@@ -18,6 +18,7 @@ import {
 import { db } from '../firebase.js';
 import { DEFAULT_BUSINESS_ID } from '../../context/authConstants.js';
 import { DEFAULT_BUSINESS } from '../../utils/defaults.js';
+import { SHOP_NAME, LEGAL_NAME, normalizeShopName, replaceLegacyShopName } from '../../utils/branding.js';
 
 export const SETTINGS_DOC_ID = 'business_profile';
 export const FINANCIAL_SETTINGS_DOC_ID = 'financial_details';
@@ -31,7 +32,7 @@ export const BUSINESS_PROFILE_MIGRATION_KEY = 'tps_business_profile_migration_v1
  */
 export const DEFAULT_FINANCIAL_DETAILS = {
   bankName: 'Federal Bank',
-  accountHolder: 'TPS BATTERYS HOUSE',
+  accountHolder: LEGAL_NAME,
   accountNumber: '15240200008892',
   ifsc: 'FDRL0001524',
   branch: 'Thrithala / Koottanad',
@@ -45,8 +46,8 @@ export const DEFAULT_FINANCIAL_DETAILS = {
  */
 export const DEFAULT_BUSINESS_SETTINGS = {
   // Business Profile
-  businessName: 'TPS BATTERYS HOUSE',
-  legalName: 'TPS BATTERYS HOUSE',
+  businessName: SHOP_NAME,
+  legalName: LEGAL_NAME,
   businessType: 'Proprietorship',
   address: 'Building No. 16/207, 208, Padinarangadi, Koottanad Road',
   addressLine1: 'Building No. 16/207, 208, Padinarangadi',
@@ -70,7 +71,7 @@ export const DEFAULT_BUSINESS_SETTINGS = {
 
   // Bank Details
   bank: {
-    accountHolder: 'TPS BATTERYS HOUSE',
+    accountHolder: LEGAL_NAME,
     accountNumber: '15240200008892',
     bankName: 'Federal Bank',
     branch: 'Thrithala / Koottanad',
@@ -81,14 +82,14 @@ export const DEFAULT_BUSINESS_SETTINGS = {
   // Backward-compatible flat bank aliases
   bankName: 'Federal Bank',
   accountNo: '15240200008892',
-  accountName: 'TPS BATTERYS HOUSE',
+  accountName: LEGAL_NAME,
   branch: 'Thrithala / Koottanad',
   ifsc: 'FDRL0001524',
 
   // UPI Details
   upi: {
     upiId: '9846830532@okaxis',
-    merchantName: 'TPS BATTERYS HOUSE',
+    merchantName: SHOP_NAME,
     enabled: true,
     showQrOnInvoice: true,
   },
@@ -105,7 +106,7 @@ export const DEFAULT_BUSINESS_SETTINGS = {
       '5. Goods once sold will not be accepted back or refunded without valid technical grounds.',
       '6. Subject to Thrithala, Palakkad jurisdiction only.',
     ],
-    footerText: 'Thank you for choosing TPS BATTERYS HOUSE.',
+    footerText: `Thank you for choosing ${SHOP_NAME}.`,
     authorizedSignatory: 'Authorized Signatory',
     showBankDetails: true,
     showUpiQr: true,
@@ -445,7 +446,7 @@ export function sanitizeBusinessSettingsForFirestore(rawSettings, user = null, i
     .map((t) => String(t || '').trim().slice(0, 300))
     .filter(Boolean);
 
-  const footerText = String(rawInv.footerText || rawSettings.footerText || 'Thank you for choosing TPS BATTERYS HOUSE.').trim().slice(0, 300);
+  const footerText = String(rawInv.footerText || rawSettings.footerText || `Thank you for choosing ${SHOP_NAME}.`).trim().slice(0, 300);
   const authSig = String(rawInv.authorizedSignatory || rawSettings.authorizedSignatory || 'Authorized Signatory').trim().slice(0, 100);
   const showBank = rawInv.showBankDetails !== undefined ? Boolean(rawInv.showBankDetails) : true;
   const showQr = rawInv.showUpiQr !== undefined ? Boolean(rawInv.showUpiQr) : true;
@@ -540,6 +541,12 @@ export function normalizeBusinessSettings(docData) {
       ...(docData.config || {}),
     },
   };
+
+  // Show the current brand name for profiles stored under a legacy spelling.
+  // legalName and the bank account holder are deliberately left alone.
+  merged.businessName = normalizeShopName(merged.businessName);
+  merged.upi.merchantName = normalizeShopName(merged.upi.merchantName);
+  merged.invoiceSettings.footerText = replaceLegacyShopName(merged.invoiceSettings.footerText);
 
   // Ensure flat compatibility properties match
   merged.bankName = merged.bank.bankName || docData.bankName || DEFAULT_BUSINESS_SETTINGS.bankName;
