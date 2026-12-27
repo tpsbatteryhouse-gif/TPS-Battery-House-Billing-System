@@ -13,9 +13,11 @@ import {
 import { INITIAL_PRODUCT_CATALOG } from '../utils/categories.js';
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
+import { useAuditActor } from './useAuditActor.js';
 
 export function useProductCatalog(businessId = DEFAULT_BUSINESS_ID) {
   const { user, permissions } = useAuth();
+  const actor = useAuditActor();
 
   // 1. Synchronous initial state from localStorage (or seed presets) to prevent layout shift
   const [catalog, setCatalog] = useState(() => {
@@ -99,20 +101,20 @@ export function useProductCatalog(businessId = DEFAULT_BUSINESS_ID) {
     async (productData) => {
       const isExisting = catalog.some((p) => p.id === productData.id);
       if (isExisting) {
-        return await updateProduct(businessId, productData.id, productData, user);
+        return await updateProduct(businessId, productData.id, productData, actor);
       } else {
-        return await addProduct(businessId, productData, user);
+        return await addProduct(businessId, productData, actor);
       }
     },
-    [businessId, catalog, user]
+    [businessId, catalog, actor]
   );
 
   // 5. Delete product
   const removeProduct = useCallback(
     async (productId) => {
-      return await deleteProduct(businessId, productId);
+      return await deleteProduct(businessId, productId, actor);
     },
-    [businessId]
+    [businessId, actor]
   );
 
   // 6. Manual refresh / retry

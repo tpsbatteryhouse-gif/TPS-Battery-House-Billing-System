@@ -1,7 +1,8 @@
 /**
- * Mock User and Initial Invoices Data for TPS BATTERYS HOUSE Invoice Management
+ * Mock User and Initial Invoices Data for TPS Power House Invoice Management
  * Client-side only; persisted in localStorage for realistic frontend state.
  */
+import { SHOP_NAME } from '../utils/branding.js';
 
 export const MOCK_USER = {
   id: 'usr-001',
@@ -10,7 +11,7 @@ export const MOCK_USER = {
   email: 'alex@example.com',
   phone: '+91 9846830532',
   avatarInitials: 'AJ',
-  storeName: 'TPS BATTERYS HOUSE',
+  storeName: SHOP_NAME,
   storeBranch: 'Padinarangadi, Thrithala, Palakkad',
   isMockUser: true,
 };
@@ -58,7 +59,7 @@ export const INITIAL_MOCK_INVOICES = [
     additionalDiscount: 0,
     roundOffManual: null,
     netPayable: 20000,
-    notes: 'Thank you for choosing TPS BATTERYS HOUSE. Inverter combo installed with 3-year warranty.',
+    notes: `Thank you for choosing ${SHOP_NAME}. Inverter combo installed with 3-year warranty.`,
     createdAt: '2026-10-28T14:30:00.000Z',
   },
   {

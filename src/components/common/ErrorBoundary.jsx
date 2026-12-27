@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw, Home, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+import { SHOP_NAME } from '../../utils/branding.js';
 
 /**
  * TPS Battery House — Application-Level React Error Boundary
@@ -78,7 +79,7 @@ export default class ErrorBoundary extends React.Component {
                   Application Encountered an Error
                 </h1>
                 <p className="text-xs text-amber-400 font-mono font-medium pt-1">
-                  TPS BATTERYS HOUSE — Billing & Store System
+                  {SHOP_NAME} — Billing & Store System
                 </p>
               </div>
             </div>

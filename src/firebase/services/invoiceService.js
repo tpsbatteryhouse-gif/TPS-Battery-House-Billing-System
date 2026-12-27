@@ -14,7 +14,6 @@ import {
   getDocs,
   getDoc,
   setDoc,
-  updateDoc,
   deleteDoc,
   onSnapshot,
   runTransaction,
@@ -24,6 +23,41 @@ import { DEFAULT_BUSINESS_ID } from '../../context/authConstants.js';
 import { inferTransactionType, normalizeInvoiceItem } from '../../utils/categories.js';
 import { validateInvoiceFinancials, verifyInvoiceFinancialConsistency } from '../../utils/gstCalculations.js';
 import { createBusinessSnapshot, DEFAULT_BUSINESS_SETTINGS } from './businessSettingsService.js';
+import { commitAdminChange, denyAndLog, describeChange } from './auditService.js';
+
+const ADMIN_ROLE = 'admin';
+
+/**
+ * Staff (manager/cashier) bills must not carry an invoice discount or a manual round-off.
+ * firestore.rules enforces the same limit; this check stops the write earlier and records
+ * the denied attempt. (Per-line catalog price is checked in the app: see invoiceGuards.js.)
+ */
+async function assertStaffBillLimits(businessId, invoiceData, user, dbInstance) {
+  if (!user || user.role === ADMIN_ROLE) return;
+  const discount = Number(invoiceData?.additionalDiscount) || 0;
+  const manual = invoiceData?.roundOffManual;
+  const hasManualRoundOff = manual !== undefined && manual !== null && manual !== '' && Number(manual) !== 0;
+  if (discount > 0 || hasManualRoundOff) {
+    await denyAndLog({
+      actor: user,
+      action: 'invoice.create.denied',
+      targetCollection: 'invoices',
+      targetId: invoiceData?.id,
+      summary: `Tried to save a bill with ${discount > 0 ? 'a discount' : 'a manual round-off'}`,
+      changedFields: [discount > 0 ? 'additionalDiscount' : 'roundOffManual'],
+      message: 'Only the admin can give a discount or set a manual round-off. Please contact the admin.',
+      businessId,
+      dbInstance,
+    });
+  }
+}
+
+/** Audit action name for an admin write to an issued invoice. */
+function issuedInvoiceAction(before, after) {
+  if (after.paymentStatus === 'Cancelled' && before.paymentStatus !== 'Cancelled') return 'invoice.cancel';
+  if (after.paymentStatus === 'Paid' && before.paymentStatus !== 'Paid') return 'invoice.markPaid';
+  return 'invoice.update';
+}
 
 // Pre-calculated set of allowed keys matching firestore.rules
 const ALLOWED_INVOICE_KEYS = new Set([
@@ -401,6 +435,7 @@ export async function saveInvoiceDraft(
   options = {}
 ) {
   const firestoreDb = options?.dbInstance || db;
+  await assertStaffBillLimits(businessId, draftData, user, firestoreDb);
   const invoiceId = draftData.id || `inv_draft_${Date.now()}`;
   const invoiceDocRef = doc(firestoreDb, 'businesses', businessId, 'invoices', invoiceId);
 
@@ -492,6 +527,7 @@ export async function createInvoiceWithCounter(
   options = { prefix: 'TPS' }
 ) {
   const firestoreDb = options?.dbInstance || db;
+  await assertStaffBillLimits(businessId, invoiceData, user, firestoreDb);
 
   // 1. If it's a Draft, save via dedicated draft service without consuming counter sequence
   if (invoiceData.paymentStatus === 'Draft') {
@@ -718,12 +754,50 @@ export async function updateInvoice(
       true
     );
 
-    await updateDoc(docRef, sanitized);
+    await writeIssuedInvoiceChange({
+      businessId,
+      invoiceId,
+      docRef,
+      before: existingData,
+      payload: sanitized,
+      user,
+      dbInstance,
+    });
     return sanitized;
   } catch (error) {
     console.error(`[InvoiceService] Failed to update invoice ${invoiceId}:`, error);
     throw error;
   }
+}
+
+/**
+ * Writes a change to an ISSUED (non-Draft) invoice.
+ * Admin only: the update and its audit entry go in one batch. Anyone else is refused and
+ * the attempt is logged as denied. Drafts are not "issued" and use the draft path instead.
+ */
+async function writeIssuedInvoiceChange({ businessId, invoiceId, docRef, before, payload, user, dbInstance }) {
+  const after = { ...before, ...payload };
+  const { fields, summary } = describeChange(before, after, {
+    valueKeys: ['paymentStatus', 'netPayable', 'paymentMode'],
+    ignore: ['businessSnapshot'],
+  });
+  const label = before.invoiceNumber || invoiceId;
+  const action = issuedInvoiceAction(before, after);
+
+  await commitAdminChange({
+    actor: user,
+    businessId,
+    dbInstance,
+    deniedMessage: 'Only the admin can change a bill after it is issued. Please contact the admin.',
+    entries: [{
+      action,
+      targetCollection: 'invoices',
+      targetId: invoiceId,
+      summary: `Bill ${label}: ${summary}`,
+      changedFields: fields,
+    }],
+    apply: (batch) => batch.update(docRef, payload),
+  });
 }
 
 /**
@@ -780,14 +854,22 @@ export async function updateInvoicePaymentStatus(
     updatePayload.updatedBy = user.uid;
   }
 
-  await updateDoc(docRef, updatePayload);
+  await writeIssuedInvoiceChange({
+    businessId,
+    invoiceId,
+    docRef,
+    before: existingData,
+    payload: updatePayload,
+    user,
+    dbInstance: db,
+  });
   return { success: true, id: invoiceId, paymentStatus: newStatus };
 }
 
 /**
  * Permanently delete a Draft invoice (Admin only)
  */
-export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId, dbInstance = db) {
+export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId, dbInstance = db, user = null) {
   try {
     if (!invoiceId) {
       throw new Error('invoiceId is required for deletion.');
@@ -797,7 +879,23 @@ export async function deleteInvoice(businessId = DEFAULT_BUSINESS_ID, invoiceId,
     if (snap.exists() && snap.data()?.paymentStatus !== 'Draft') {
       throw new Error('Only Draft invoices can be deleted. Issued invoices must be cancelled instead.');
     }
-    await deleteDoc(docRef);
+    if (user) {
+      const label = snap.data()?.invoiceNumber || invoiceId;
+      await commitAdminChange({
+        actor: user,
+        businessId,
+        dbInstance,
+        entries: [{
+          action: 'invoice.deleteDraft',
+          targetCollection: 'invoices',
+          targetId: invoiceId,
+          summary: `Deleted draft ${label}`,
+        }],
+        apply: (batch) => batch.delete(docRef),
+      });
+    } else {
+      await deleteDoc(docRef);
+    }
     return { success: true, id: invoiceId };
   } catch (error) {
     console.error(`[InvoiceService] Failed to delete invoice ${invoiceId}:`, error);

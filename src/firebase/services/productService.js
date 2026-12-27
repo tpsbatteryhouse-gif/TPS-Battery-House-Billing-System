@@ -10,12 +10,10 @@ import {
   doc,
   getDocs,
   getDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
   onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import { commitAdminChange, describeChange } from './auditService.js';
 import { DEFAULT_BUSINESS_ID } from '../../context/authConstants.js';
 import { PRODUCT_CATEGORIES } from '../../utils/categories.js';
 
@@ -175,7 +173,19 @@ export async function getProductById(businessId = DEFAULT_BUSINESS_ID, productId
 export async function addProduct(businessId = DEFAULT_BUSINESS_ID, productData, user = null) {
   const sanitized = sanitizeProductForFirestore(productData, user, false);
   const docRef = doc(db, 'businesses', businessId, 'products', sanitized.id);
-  await setDoc(docRef, sanitized);
+  // Admin only: the product and its audit entry are committed in one batch.
+  await commitAdminChange({
+    actor: user,
+    businessId,
+    entries: [{
+      action: 'product.create',
+      targetCollection: 'products',
+      targetId: sanitized.id,
+      summary: `Added "${sanitized.name}" at ₹${sanitized.sellingPrice}`,
+      changedFields: ['sellingPrice', 'gstRate', 'name'],
+    }],
+    apply: (batch) => batch.set(docRef, sanitized),
+  });
   return sanitized;
 }
 
@@ -202,17 +212,43 @@ export async function updateProduct(businessId = DEFAULT_BUSINESS_ID, productId,
 
   const sanitized = sanitizeProductForFirestore(merged, user, true);
   const docRef = doc(db, 'businesses', businessId, 'products', productId);
-  await updateDoc(docRef, sanitized);
+  const { fields, summary } = describeChange(existing, sanitized, {
+    valueKeys: ['sellingPrice', 'gstRate', 'costPrice', 'isTaxInclusive', 'status', 'active'],
+  });
+  // Price/catalog changes: admin only; the change and its audit entry share one batch.
+  await commitAdminChange({
+    actor: user,
+    businessId,
+    entries: [{
+      action: fields.includes('sellingPrice') ? 'product.priceChange' : 'product.update',
+      targetCollection: 'products',
+      targetId: productId,
+      summary: `"${existing.name}": ${summary}`,
+      changedFields: fields,
+    }],
+    apply: (batch) => batch.update(docRef, sanitized),
+  });
   return sanitized;
 }
 
 /**
  * Delete a product from Firestore
  */
-export async function deleteProduct(businessId = DEFAULT_BUSINESS_ID, productId) {
+export async function deleteProduct(businessId = DEFAULT_BUSINESS_ID, productId, user = null) {
   if (!productId) throw new Error('Product ID is required for deletion.');
   const docRef = doc(db, 'businesses', businessId, 'products', productId);
-  await deleteDoc(docRef);
+  const existing = await getProductById(businessId, productId);
+  await commitAdminChange({
+    actor: user,
+    businessId,
+    entries: [{
+      action: 'product.delete',
+      targetCollection: 'products',
+      targetId: productId,
+      summary: `Deleted "${existing?.name || productId}"`,
+    }],
+    apply: (batch) => batch.delete(docRef),
+  });
   return { success: true, id: productId };
 }
 

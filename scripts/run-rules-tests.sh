@@ -18,4 +18,4 @@ if [ ! -w "${HOME}/.config" ]; then
   export XDG_CONFIG_HOME="/tmp/firebase-config"
 fi
 
-exec firebase emulators:exec --only firestore --project tps-battery-house "${NODE_BIN} --test tests/*.rules.test.mjs"
+exec firebase emulators:exec --only firestore --project tps-battery-house "${NODE_BIN} --test --test-concurrency=1 tests/*.rules.test.mjs"

@@ -27,9 +27,11 @@ import {
 } from '../firebase/services/businessSettingsService.js';
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
+import { useAuditActor } from './useAuditActor.js';
 
 export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled = true } = {}) {
   const { user, permissions } = useAuth();
+  const actor = useAuditActor();
 
   // 1. Synchronous initial state from localStorage cache
   const [settings, setSettings] = useState(() => {
@@ -175,7 +177,7 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled 
       setIsSaving(true);
       setError(null);
       try {
-        const updated = await updateBusinessSettings(businessId, newSettingsData, user);
+        const updated = await updateBusinessSettings(businessId, newSettingsData, actor);
         setSettings(updated);
         try {
           localStorage.setItem(BUSINESS_PROFILE_STORAGE_KEY, JSON.stringify(updated));
@@ -190,7 +192,7 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled 
         throw err;
       }
     },
-    [businessId, user]
+    [businessId, actor]
   );
 
   // 6. Manual refresh

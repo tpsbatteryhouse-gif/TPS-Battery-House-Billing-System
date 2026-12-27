@@ -1,7 +1,8 @@
 import { PRODUCT_CATEGORIES, MULTI_CATEGORY_UNITS, TRANSACTION_TYPES } from './categories.js';
+import { SHOP_NAME, LEGAL_NAME } from './branding.js';
 
 export const DEFAULT_BUSINESS = {
-  businessName: 'TPS BATTERYS HOUSE',
+  businessName: SHOP_NAME,
   gstin: '32DIUPP1211B2ZN',
   addressLine1: 'Building No. 16/207, 208, Padinarangadi',
   roadStreet: 'Koottanad Road',
@@ -15,7 +16,7 @@ export const DEFAULT_BUSINESS = {
   tagline: 'Sales & Service of Inverter, Tubular, Automotive Batteries & Solar UPS',
   bankName: 'Federal Bank',
   accountNo: '15240200008892',
-  accountName: 'TPS BATTERYS HOUSE',
+  accountName: LEGAL_NAME,
   branch: 'Thrithala / Koottanad',
   ifsc: 'FDRL0001524',
   upiId: '9846830532@okaxis',

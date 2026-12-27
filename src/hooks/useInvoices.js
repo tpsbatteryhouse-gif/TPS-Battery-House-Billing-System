@@ -127,7 +127,7 @@ export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {
 
       // If saving as Draft, route to dedicated draft persistence service
       if (invoiceData.paymentStatus === 'Draft') {
-        return await saveInvoiceDraft(businessId, invoiceData, authUser);
+        return await saveInvoiceDraft(businessId, invoiceData, authUser, { business: businessConfig });
       }
 
       // Determine lifecycle strictly from persisted invoices (never infer persistence from invoiceNumber)
@@ -136,10 +136,11 @@ export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {
         return await updateInvoice(businessId, invoiceData.id, invoiceData, authUser);
       } else {
         const prefix = businessConfig.invoicePrefix || 'TPS/2026-27/';
-        return await createInvoiceWithCounter(businessId, invoiceData, authUser, { prefix });
+        // `business` = live settings: the bill's snapshot freezes the name/email/address as of this save
+        return await createInvoiceWithCounter(businessId, invoiceData, authUser, { prefix, business: businessConfig });
       }
     },
-    [businessId, invoices, user, member, permissions, businessConfig.invoicePrefix]
+    [businessId, invoices, user, member, permissions, businessConfig]
   );
 
   // 4b. Dedicated Save Draft Action
@@ -153,9 +154,9 @@ export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {
             permissions,
           }
         : null;
-      return await saveInvoiceDraft(businessId, draftData, authUser);
+      return await saveInvoiceDraft(businessId, draftData, authUser, { business: businessConfig });
     },
-    [businessId, user, member, permissions]
+    [businessId, user, member, permissions, businessConfig]
   );
 
   // 5. Update Payment Status
@@ -177,9 +178,10 @@ export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {
   // 6. Delete Invoice (Admin only)
   const removeInvoice = useCallback(
     async (invoiceId) => {
-      return await deleteInvoice(businessId, invoiceId);
+      const authUser = user ? { ...user, role: member?.role, status: member?.status } : null;
+      return await deleteInvoice(businessId, invoiceId, undefined, authUser);
     },
-    [businessId]
+    [businessId, user, member]
   );
 
   // 7. Manual refresh / retry

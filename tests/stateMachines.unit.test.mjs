@@ -85,11 +85,12 @@ describe('State-Machine Unit Tests', () => {
       }
     });
 
-    it('allows active manager to edit Pending/Overdue but denies Paid/Cancelled', () => {
-      assert.equal(canUserEditIssuedInvoice(activeManager, { paymentStatus: 'Pending' }).allowed, true);
-      assert.equal(canUserEditIssuedInvoice(activeManager, { paymentStatus: 'Overdue' }).allowed, true);
-      assert.equal(canUserEditIssuedInvoice(activeManager, { paymentStatus: 'Paid' }).allowed, false);
-      assert.equal(canUserEditIssuedInvoice(activeManager, { paymentStatus: 'Cancelled' }).allowed, false);
+    it('denies active manager from editing any issued invoice (admin-only)', () => {
+      for (const paymentStatus of ['Pending', 'Overdue', 'Paid', 'Cancelled']) {
+        const res = canUserEditIssuedInvoice(activeManager, { paymentStatus });
+        assert.equal(res.allowed, false);
+        assert.match(res.reason, /admin/i);
+      }
     });
 
     it('denies active cashier from editing any issued invoice', () => {
@@ -133,12 +134,12 @@ describe('State-Machine Unit Tests', () => {
       }
     });
 
-    it('denies manager from editing another user issued invoice when uid and createdBy are present', () => {
+    it('denies a manager from editing an issued invoice even when they created it', () => {
       const managerA = { uid: 'mgr-a', role: ROLES.MANAGER, status: ACCOUNT_STATUS.ACTIVE };
       const ownPending = { paymentStatus: 'Pending', createdBy: 'mgr-a' };
       const otherPending = { paymentStatus: 'Pending', createdBy: 'mgr-b' };
 
-      assert.equal(canUserEditIssuedInvoice(managerA, ownPending).allowed, true);
+      assert.equal(canUserEditIssuedInvoice(managerA, ownPending).allowed, false);
       assert.equal(canUserEditIssuedInvoice(managerA, otherPending).allowed, false);
     });
 

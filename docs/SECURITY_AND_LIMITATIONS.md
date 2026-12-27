@@ -1,80 +1,85 @@
-# Security Assessment and System Limitations
+# Security and Known Limits
 
-> **Document Status:** Active & Verified  
-> **Last Updated:** November 2026  
-> **Target System:** TPS BATTERYS HOUSE — Multi-Category Invoice Management Application  
-> **Deployment Architecture:** Client-side Single Page Application (React 19 / Vite 8 / Tailwind CSS 3)
+> **Applies to:** TPS Power House GST Billing (React + Vite + Firebase Auth + Cloud Firestore)
+> **Source of truth:** [`firestore.rules`](../firestore.rules), tested in `tests/*.rules.test.mjs`
 
----
+The app is a single-page client talking directly to Firestore. **Firestore Security Rules are the only
+server-side enforcement.** There are no Cloud Functions in the billing path, no OTP/SMS and no approval
+queue. Staff who need something only the admin can do contact the admin directly.
 
-## 1. Executive Security & Architecture Summary
+## 1. Who can do what
 
-The **TPS BATTERYS HOUSE** application is engineered as a **purely client-side, browser-resident Single Page Application (SPA)**. It relies on in-memory React state and browser `localStorage` for all invoice records and product catalog entries.
+| Action | Admin | Manager | Cashier | Signed out |
+| :--- | :---: | :---: | :---: | :---: |
+| Create a new bill at the saved item price | yes | yes | yes | no |
+| Enter the old battery value (`scrapExchange`) | yes | yes | yes | no |
+| Invoice discount / manual round-off | yes | **no** | **no** | no |
+| Edit an issued bill, mark Pending as Paid, cancel | yes | **no** | **no** | no |
+| Edit own *Draft* and issue it as a new bill | yes | yes | yes | no |
+| Change item prices, products, settings, bank details | yes | no | no | no |
+| Delete a Draft | yes | no | no | no |
+| Read the audit log | yes | no | no | no |
 
-There is **no remote backend server, cloud database, or synchronization API** connected to this application.
+"Issued" means any bill whose `paymentStatus` is not `Draft`. A bill a staff member saves as Paid or
+Pending is a *new bill* and is allowed; changing it afterwards is admin-only.
 
-```mermaid
-graph TD
-    User([Browser Operator]) <--> UI[React Components]
-    UI <--> State[React In-Memory State]
-    State <--> LocalStorage[(Browser LocalStorage:\ntps_invoice_records\ntps_product_catalog\ntps_business_profile)]
-    
-    UI -. No Remote Channel .-> Cloud[(No Cloud Database / No External API)]
-    
-    style Cloud fill:#fee2e2,stroke:#ef4444,stroke-width:2px,stroke-dasharray: 5 5;
-    style LocalStorage fill:#fef3c7,stroke:#f59e0b,stroke-width:2px;
-```
+## 2. What the rules enforce
 
-> [!WARNING]
-> **Production Alert:** This application is **not production-secure** for multi-user accounting or multi-branch operations in its current standalone architecture. Storing sensitive customer GSTINs, phone numbers, and financial transactions exclusively in unencrypted client-side browser storage carries operational, data-loss, and regulatory risks.
+* **Issued bills:** `canUpdateInvoice` allows an update to a non-Draft bill only when the caller is an active admin.
+* **Staff adjustments:** on create, and on staff updates of a Draft, `hasNoStaffAdjustments` requires
+  `additionalDiscount` to be absent or `0` and `roundOffManual` to be absent, `null` or `0`.
+* **Prices, products, settings:** write access is admin-only.
+* **Audit log** (`/businesses/{id}/audit_logs/{logId}`):
+  * read: admin only;
+  * update and delete: never, for anyone;
+  * `createdAt` must equal `request.time` (server time; cannot be backdated);
+  * `actorUid` must be the caller and `actorRole` must be their real membership role;
+  * an **`allowed`** entry can be written by an admin only, and only if its target document
+    (`invoices`, `products` or `settings`) is created, changed or deleted by the **same batch**
+    (`existsAfter` / `getAfter`). A standalone or mismatched admin entry is rejected;
+  * a **`denied`** entry can be written by any active member, only as themselves.
 
----
+## 3. Known limits (read before relying on this)
 
-## 2. Feature Implementation Status Matrix
+1. **Per-line prices cannot be enforced in rules.** Rules have no loops and cannot read one catalog product
+   per bill line, so they cannot check that each line's `rate`, line `discount`, `gstRate` or `isTaxInclusive`
+   equals the catalog. The app enforces it (`src/utils/invoiceGuards.js`: saved price, no line discount, item must
+   be a catalog item) and the UI shows prices read-only. **A manager or cashier who bypasses the app and writes
+   to Firestore directly can still save a bill with a custom line price or line discount.** The invoice-level
+   discount and manual round-off *are* blocked in rules. The audit log will not record such a direct write.
+   Mitigation: review bills periodically; if this becomes a real risk, add a server-side check (Cloud Function or
+   callable) as a separate project.
+   Two more ways for staff to lower a bill that the rules cannot see: the **old battery value**
+   (`scrapExchange.amount`) is allowed by design and has no cap, and the app checks prices against the
+   catalog copy cached in the browser, which a determined user could alter locally.
+2. **Denied attempts are logged by the app, not by rules.** Rules cannot write documents. A staff member
+   using a modified client can simply not log, or can write extra `denied` entries about themselves
+   (there is no rate limit). They cannot forge another user, another role, an `allowed` result or a timestamp.
+3. **Admin entries are only guaranteed when the app writes them.** Rules verify an admin entry matches a real
+   change in the same batch; they do not *require* every admin change to have an entry. An admin using the
+   Firestore console or a custom client can change data without a log entry. The admin is trusted.
+4. **Bulk importers and migrations** (`invoiceMigration`, `customerMigration`, `catalogMigration`,
+   `initializeBusinessSettings`) write directly and are not logged.
+5. **Log content.** Entries list changed field *names*; values are shown only for non-sensitive fields
+   (status, amount, price, GST). Bank account numbers, UPI IDs and phone numbers are never copied into the log.
+6. **Settings changes are logged per document.** Changing the business profile and bank details in one save
+   produces two entries (`business_profile`, `financial_details`).
+7. **No stock tracking, single business.** Unchanged from earlier versions.
 
-The following table explicitly classifies every core capability of the application:
+## 4. Brand name
 
-| Feature / Domain | Classification | Current State & Technical Reality |
-| :--- | :--- | :--- |
-| **Multi-Category Invoicing** | **Implemented** | Full support for Battery, Inverter, Solar, and Services line items with dynamic technical specifications and independent GST/HSN parameters. |
-| **Product Catalog Management** | **Implemented (Client-Only)** | Centralized catalog stored in `tps_product_catalog` with category filters, brand filters, live search, and CRUD capabilities. |
-| **Stock / Inventory Deduction** | **Not Implemented** | The product catalog does NOT track live physical stock quantities. Stock management and catalog management remain deliberately separated. |
-| **User Authentication** | **Simulated** | Profile modal displays hardcoded mock operator details ("Alex Johnson"). Sign-in/Sign-out buttons toggle local UI state. No cryptographic tokens or cookies exist. |
-| **Role-Based Access Control (RBAC)** | **Not Implemented** | Any person with physical access to the browser session can create, edit, or delete catalog products and invoice records. |
-| **Data Persistence** | **Implemented (Client-Only)** | Serialized JSON stored in browser `localStorage`. Bounded strictly to a single browser profile on a single physical machine. |
-| **Multi-Device Synchronization** | **Not Implemented** | Invoices or products created on one device do not synchronize with other devices. |
-| **Financial Calculations (GST)** | **Implemented** | Precise multi-HSN mathematical derivation of line totals, discounts, scrap trade-in, CGST/SGST/IGST, and Indian currency rounding in `gstCalculations.js`. |
-| **Vector PDF Generation** | **Implemented (Client-Only)** | Ultra-lightweight vector PDF generator using `jspdf` (~78 KB - 85 KB) with 100% selectable text, crisp vector lines, and embedded UPI QR code. |
+The shop name shown to users is the `SHOP_NAME` constant in `src/utils/branding.js` ("TPS Power House").
+The registered legal name and bank account holder stay "TPS BATTERYS HOUSE" (`LEGAL_NAME`). Business profiles
+stored under an old spelling display as the new name on read. Each bill keeps the `businessSnapshot` it was
+saved with; bills saved before snapshots existed are shown with the old name.
 
----
+## 5. Deployment order
 
-## 3. Storage & Persistence Risks (`localStorage`)
+Deploy `firestore.rules` **before or together with** the app. If the new app ships first, admin saves
+(issued-bill edits, price changes, settings) write an audit entry that the old rules reject, so the whole batch fails.
+If the new rules ship first, the old app keeps working for new bills but staff lose the ability to edit issued bills
+(intended).
 
-### 3.1 Unencrypted Plaintext Storage
-- Browser `localStorage` writes data in UTF-16 plaintext strings to the user's local disk profile.
-- Any browser extension, script running in DevTools, or unauthorized person with physical access can read the complete invoice records and product catalog via `localStorage.getItem('tps_invoice_records')` and `localStorage.getItem('tps_product_catalog')`.
+## 6. Tax disclaimer
 
-### 3.2 Accidental Data Purging
-- Browser `localStorage` is not a durable database. It can be purged by:
-  1. The operator clicking "Clear Browsing Data" / "Clear Cookies and Site Data".
-  2. Operating system disk-cleanup utilities.
-  3. Browser storage quota eviction policies.
-  4. Operating in an "Incognito / Private Browsing" window.
-- **Mitigation:** Operators must frequently download and archive generated PDF invoices.
-
-### 3.3 Storage Quota Limits
-- Browser `localStorage` typically enforces an origin quota of **5MB to 10MB**. Storing thousands of detailed mixed-category invoices over years will eventually exceed this quota unless migrated to an IndexedDB or cloud database backend.
-
----
-
-## 4. Statutory & Tax Compliance Disclaimer
-
-> [!CAUTION]
-> **Tax Advisory Notice:**
-> The default HSN codes and GST percentages provided in the application presets:
-> - `8507` @ 28% for Lead-Acid & Lithium Batteries
-> - `8504` @ 18% for Inverters, Converters, and UPS Systems
-> - `8541` @ 12% for Solar Photovoltaic Modules / Solar Cells
-> - `9954` / `9987` @ 18% for Installation, Commissioning, and Maintenance Services
-> 
-> Are industry-standard starting configurations. GST rates on renewable energy equipment and composite works contracts are subject to state notifications and CBIC circulars. The application provides fully editable tax fields on every line item so that operators can align calculations with their certified tax advisor's instructions.
+Default HSN codes and GST rates in the presets are starting configurations. Confirm rates with your tax advisor.

@@ -3,8 +3,12 @@
  *
  * Enforces role definitions and granular capability checks across:
  * - Admin: Full operational & financial authority, settings & member management
- * - Manager: Operational management & issued invoice corrections, view-only catalog/customers, no deletion/settings
- * - Cashier: Daily invoice creation & billing, view-only catalog & customers, restricted edits
+ * - Manager: Creates new bills at saved catalog prices. Cannot edit issued bills,
+ *            mark bills Paid, give discounts, set manual round-off, or change prices/settings.
+ * - Cashier: Same billing limits as Manager.
+ *
+ * Staff who need an issued bill corrected, a discount, or a price change contact the admin
+ * directly. There is deliberately no OTP, SMS, approval queue, or Cloud Function.
  */
 
 export const ROLES = Object.freeze({
@@ -56,13 +60,18 @@ export const ROLE_PERMISSIONS = Object.freeze({
     canViewCustomers: true,
     canManageStaff: true,
     canManageSettings: true,
+    canMarkInvoicePaid: true,
+    canChangePrices: true,
+    canGiveDiscount: true,
+    canSetManualRoundOff: true,
+    canViewAuditLog: true,
   },
   [ROLES.MANAGER]: {
     canViewDashboard: true,
     dashboardLevel: 'view',
     canCreateInvoice: true,
     canViewInvoices: true,
-    canEditInvoice: true,
+    canEditInvoice: false, // Admin-only: issued bills are corrected by the admin
     canDeleteInvoice: false,
     canManageCatalog: false,
     canViewCatalog: true,
@@ -70,13 +79,18 @@ export const ROLE_PERMISSIONS = Object.freeze({
     canViewCustomers: true,
     canManageStaff: false,
     canManageSettings: false,
+    canMarkInvoicePaid: false,
+    canChangePrices: false,
+    canGiveDiscount: false,
+    canSetManualRoundOff: false,
+    canViewAuditLog: false,
   },
   [ROLES.CASHIER]: {
     canViewDashboard: true,
     dashboardLevel: 'limited',
     canCreateInvoice: true,
     canViewInvoices: true,
-    canEditInvoice: false, // Restricted: cashiers can create fresh bills, but cannot alter historical finalized invoices
+    canEditInvoice: false, // Restricted: cashiers can create fresh bills, but cannot alter issued invoices
     canDeleteInvoice: false,
     canManageCatalog: false,
     canViewCatalog: true,
@@ -84,6 +98,11 @@ export const ROLE_PERMISSIONS = Object.freeze({
     canViewCustomers: true,
     canManageStaff: false,
     canManageSettings: false,
+    canMarkInvoicePaid: false,
+    canChangePrices: false,
+    canGiveDiscount: false,
+    canSetManualRoundOff: false,
+    canViewAuditLog: false,
   },
 });
 
@@ -105,6 +124,11 @@ export function getPermissionsForRole(role) {
       canViewCustomers: false,
       canManageStaff: false,
       canManageSettings: false,
+      canMarkInvoicePaid: false,
+      canChangePrices: false,
+      canGiveDiscount: false,
+      canSetManualRoundOff: false,
+      canViewAuditLog: false,
     });
   }
   return ROLE_PERMISSIONS[role];
@@ -149,13 +173,11 @@ export function canCreateInvoice(role) {
 }
 
 /**
- * Evaluates whether a user/member has permission to edit an already-issued invoice.
- * Strictly enforces that:
- * - Administrators have full correction rights on issued invoices.
- * - Managers cannot edit invoices whose existing paymentStatus is 'Paid' or 'Cancelled'.
- * - Cashiers are strictly denied from altering finalized issued invoices.
+ * Evaluates whether a user/member has permission to edit an already-issued invoice
+ * (any non-Draft bill: corrections, marking Pending as Paid, cancelling).
+ * Admin only. Managers and cashiers must contact the admin directly.
  */
-export function canUserEditIssuedInvoice(member, existingInvoice) {
+export function canUserEditIssuedInvoice(member, _existingInvoice) {
   if (!member || member.status !== ACCOUNT_STATUS.ACTIVE) {
     return {
       allowed: false,
@@ -163,39 +185,12 @@ export function canUserEditIssuedInvoice(member, existingInvoice) {
     };
   }
 
-  const role = member.role;
-
-  if (role === ROLES.ADMIN) {
+  if (member.role === ROLES.ADMIN) {
     return { allowed: true };
-  }
-
-  if (role === ROLES.MANAGER) {
-    if (member.uid && existingInvoice?.createdBy && existingInvoice.createdBy !== member.uid) {
-      return {
-        allowed: false,
-        reason: 'Access Denied: Store managers can only modify invoices they created.',
-      };
-    }
-    const existingStatus = existingInvoice?.paymentStatus;
-    if (existingStatus === 'Paid' || existingStatus === 'Cancelled') {
-      return {
-        allowed: false,
-        reason: `Access Denied: Only store administrators can modify an invoice that was previously issued as ${existingStatus}.`,
-      };
-    }
-    return { allowed: true };
-  }
-
-  if (role === ROLES.CASHIER) {
-    return {
-      allowed: false,
-      reason: 'Access Denied: Billing cashiers cannot modify an already-issued invoice. Please ask an administrator.',
-    };
   }
 
   return {
     allowed: false,
-    reason: 'Access Denied: You do not have permission to modify this issued invoice.',
+    reason: 'Access Denied: Only the admin can change a bill after it is issued. Please contact the admin.',
   };
 }
-
