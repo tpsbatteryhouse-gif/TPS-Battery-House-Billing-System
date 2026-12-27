@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Safe, Idempotent Customer Migration
+ * TPS Power House — Safe, Idempotent Customer Migration
  *
  * Migrates customer records from local storage sources (`tps_customers`,
  * `tps_customer_records`, or historical `tps_invoice_records`) to Cloud Firestore

@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Safe, Idempotent, Multi-Financial-Year Invoice Migration
+ * TPS Power House — Safe, Idempotent, Multi-Financial-Year Invoice Migration
  *
  * Migrates existing invoice records from browser localStorage (`tps_invoice_records`)
  * to Cloud Firestore under `businesses/{businessId}/invoices/{invoiceId}`.

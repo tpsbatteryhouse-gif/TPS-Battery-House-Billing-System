@@ -24,7 +24,7 @@ import {
   PERIOD_LABELS,
   getIndianFinancialYear,
 } from '../utils/dashboardFinancialMetrics';
-import { SHOP_NAME } from '../utils/branding.js';
+import { SHOP_NAME, formatDisplayName } from '../utils/branding.js';
 
 // Format currency in Indian numbering format
 const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -61,10 +61,10 @@ export default function Dashboard({
   );
 
   const authContext = useAuth();
-  const userName =
-    authContext?.member?.displayName ||
-    authContext?.user?.displayName ||
-    MOCK_USER.name;
+  const userName = formatDisplayName(
+    authContext?.member?.displayName || authContext?.user?.displayName,
+    MOCK_USER.name
+  );
 
   // Current Fiscal Year label
   const [currentFyLabel] = useState(

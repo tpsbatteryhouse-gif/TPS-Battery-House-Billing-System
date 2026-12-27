@@ -5,6 +5,7 @@ import {
   LEGAL_NAME,
   isLegacyShopName,
   normalizeShopName,
+  formatDisplayName,
   replaceLegacyShopName,
   resolveInvoiceBusiness,
 } from '../src/utils/branding.js';
@@ -12,6 +13,7 @@ import {
   DEFAULT_BUSINESS_SETTINGS,
   DEFAULT_FINANCIAL_DETAILS,
   normalizeBusinessSettings,
+  sanitizeBusinessSettingsForFirestore,
   createBusinessSnapshot,
 } from '../src/firebase/services/businessSettingsService.js';
 import { DEFAULT_BUSINESS } from '../src/utils/defaults.js';
@@ -53,18 +55,43 @@ describe('Branding', () => {
     assert.equal(DEFAULT_BUSINESS.email, 'tpsbatterys@gmail.com');
   });
 
-  it('maps legacy spellings on read but leaves custom names alone', () => {
-    for (const legacy of ['TPS BATTERYS HOUSE', 'tps batteries house', ' TPS Battery House ']) {
-      assert.equal(isLegacyShopName(legacy), true);
+  it('maps legacy spellings on read (including spaced T P S) but leaves custom names alone', () => {
+    const legacySpellings = [
+      'TPS BATTERYS HOUSE',
+      'tps batteries house',
+      ' TPS Battery House ',
+      'T P S Battery House',
+      't  p  s   batterys  house',
+      'T P S BATTERIES HOUSE',
+    ];
+    for (const legacy of legacySpellings) {
+      assert.equal(isLegacyShopName(legacy), true, `expected legacy match for "${legacy}"`);
       assert.equal(normalizeShopName(legacy), SHOP_NAME);
+      assert.equal(formatDisplayName(legacy), SHOP_NAME);
     }
+    assert.equal(isLegacyShopName('TPS Power House'), false);
+    assert.equal(isLegacyShopName(''), false);
     assert.equal(normalizeShopName('Acme Traders'), 'Acme Traders');
-    assert.equal(replaceLegacyShopName('Thank you for choosing TPS BATTERYS HOUSE.'), `Thank you for choosing ${SHOP_NAME}.`);
+    assert.equal(formatDisplayName('Arjun Kumar'), 'Arjun Kumar');
+    assert.equal(formatDisplayName('  '), 'Staff Member');
+    assert.equal(formatDisplayName('', 'Google User'), 'Google User');
+    assert.equal(
+      replaceLegacyShopName('Thank you for choosing T P S Battery House.'),
+      `Thank you for choosing ${SHOP_NAME}.`
+    );
+    assert.equal(
+      replaceLegacyShopName('Thank you for choosing TPS BATTERYS HOUSE.'),
+      `Thank you for choosing ${SHOP_NAME}.`
+    );
+    assert.equal(
+      replaceLegacyShopName('Thank you for choosing tps  batteries  house!'),
+      `Thank you for choosing ${SHOP_NAME}!`
+    );
   });
 
   it('a stored legacy profile shows the new shop name but keeps legalName and bank holder', () => {
     const stored = normalizeBusinessSettings({
-      businessName: 'TPS BATTERYS HOUSE',
+      businessName: 'T P S Battery House',
       legalName: 'TPS BATTERYS HOUSE',
       stateCode: '32',
       email: 'owner@example.com',
@@ -80,6 +107,32 @@ describe('Branding', () => {
     assert.equal(stored.email, 'owner@example.com');
   });
 
+  it('blank legalName or bank accountHolder falls back to LEGAL_NAME, never SHOP_NAME', () => {
+    const normalized = normalizeBusinessSettings({
+      businessName: SHOP_NAME,
+      legalName: '   ',
+      bank: { accountHolder: '' },
+    });
+    assert.equal(normalized.legalName, LEGAL_NAME);
+    assert.equal(normalized.bank.accountHolder, LEGAL_NAME);
+
+    const sanitized = sanitizeBusinessSettingsForFirestore({
+      businessName: SHOP_NAME,
+      legalName: '',
+      bank: { accountHolder: '   ' },
+    });
+    assert.equal(sanitized.legalName, LEGAL_NAME);
+    assert.equal(sanitized.bank.accountHolder, LEGAL_NAME);
+
+    const snap = createBusinessSnapshot({
+      ...DEFAULT_BUSINESS_SETTINGS,
+      legalName: '',
+      bank: { ...DEFAULT_BUSINESS_SETTINGS.bank, accountHolder: '' },
+    });
+    assert.equal(snap.legalName, LEGAL_NAME);
+    assert.equal(snap.accountName, LEGAL_NAME);
+  });
+
   it('new snapshots carry the new name; the email is a separate setting', () => {
     const snap = createBusinessSnapshot({ ...DEFAULT_BUSINESS_SETTINGS, email: 'later@example.com' });
     assert.equal(snap.businessName, SHOP_NAME);
@@ -87,14 +140,43 @@ describe('Branding', () => {
     assert.equal(snap.email, 'later@example.com');
   });
 
-  it('a saved bill keeps the name it was saved with', () => {
+  it('resolveInvoiceBusiness shows SHOP_NAME for saved bills, drafts, and old bills without mutating the snapshot', () => {
     const live = { ...DEFAULT_BUSINESS_SETTINGS };
-    const oldSnapshot = { businessName: 'TPS BATTERYS HOUSE' };
-    assert.equal(resolveInvoiceBusiness({ businessSnapshot: oldSnapshot }, live).businessName, 'TPS BATTERYS HOUSE');
-    // Saved before snapshots existed: keeps the old brand
-    assert.equal(resolveInvoiceBusiness({ savedAt: '2026-01-01T00:00:00Z' }, live).businessName, LEGAL_NAME);
-    // Not saved yet: uses the live (new) name
-    assert.equal(resolveInvoiceBusiness({}, live).businessName, SHOP_NAME);
+
+    // Saved bill with a legacy businessSnapshot (including UPI merchantName, footerText, notes)
+    const oldSnapshot = {
+      businessName: 'T P S Battery House',
+      legalName: LEGAL_NAME,
+      merchantName: 'TPS BATTERIES HOUSE',
+      upi: { upiId: '9846830532@okaxis', merchantName: 'TPS BATTERYS HOUSE' },
+      footerText: 'Thank you for choosing T P S Battery House.',
+      invoiceSettings: { footerText: 'Thank you for choosing TPS BATTERYS HOUSE.' },
+      notes: 'Thank you for choosing tps batteries house.',
+    };
+    const resolvedSaved = resolveInvoiceBusiness({ businessSnapshot: oldSnapshot }, live);
+    assert.equal(resolvedSaved.businessName, SHOP_NAME);
+    assert.equal(resolvedSaved.legalName, LEGAL_NAME);
+    assert.equal(resolvedSaved.merchantName, SHOP_NAME);
+    assert.equal(resolvedSaved.upi.merchantName, SHOP_NAME);
+    assert.equal(resolvedSaved.footerText, `Thank you for choosing ${SHOP_NAME}.`);
+    assert.equal(resolvedSaved.invoiceSettings.footerText, `Thank you for choosing ${SHOP_NAME}.`);
+    assert.equal(resolvedSaved.notes, `Thank you for choosing ${SHOP_NAME}.`);
+
+    // Original snapshot must NOT be mutated
+    assert.equal(resolvedSaved === oldSnapshot, false);
+    assert.equal(oldSnapshot.businessName, 'T P S Battery House');
+    assert.equal(oldSnapshot.upi.merchantName, 'TPS BATTERYS HOUSE');
+    assert.equal(oldSnapshot.invoiceSettings.footerText, 'Thank you for choosing TPS BATTERYS HOUSE.');
+
+    // Old bill saved before snapshots existed (no businessSnapshot)
+    const resolvedOldNoSnap = resolveInvoiceBusiness({ savedAt: '2026-01-01T00:00:00Z' }, live);
+    assert.equal(resolvedOldNoSnap.businessName, SHOP_NAME);
+    assert.equal(resolvedOldNoSnap.legalName, LEGAL_NAME);
+
+    // Draft / unsaved bill
+    const resolvedDraft = resolveInvoiceBusiness({}, live);
+    assert.equal(resolvedDraft.businessName, SHOP_NAME);
+    assert.equal(resolvedDraft === live, false);
   });
 });
 

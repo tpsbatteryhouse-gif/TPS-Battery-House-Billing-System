@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, User, LogOut, Settings as SettingsIcon } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
-import { SHOP_NAME } from '../utils/branding.js';
+import { SHOP_NAME, formatDisplayName } from '../utils/branding.js';
 
 export default function Header({
   activeView,
@@ -21,7 +21,7 @@ export default function Header({
   const permissions = authContext?.permissions;
   const signOutUser = authContext?.signOutUser;
 
-  const displayName = member?.displayName || user?.displayName || 'Staff Member';
+  const displayName = formatDisplayName(member?.displayName || user?.displayName, 'Staff Member');
   const roleLabel =
     member?.role === 'admin'
       ? 'Administrator'

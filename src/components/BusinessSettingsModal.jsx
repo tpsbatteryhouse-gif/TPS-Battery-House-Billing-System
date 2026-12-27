@@ -19,7 +19,7 @@ import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_SETTINGS } from '../firebase/services/businessSettingsService.js';
 import { buildUpiUri } from '../utils/gstCalculations.js';
 import UpiQrCode from './UpiQrCode.jsx';
-import { SHOP_NAME, LEGAL_NAME } from '../utils/branding.js';
+import { SHOP_NAME, LEGAL_NAME, normalizeShopName } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -130,7 +130,7 @@ function BusinessSettingsContent({
   const isUpiValid = !upiIdValue || UPI_REGEX.test(upiIdValue);
 
   // Live UPI URI for QR Preview
-  const previewMerchant = formData.upi?.merchantName || formData.businessName || SHOP_NAME;
+  const previewMerchant = normalizeShopName(formData.upi?.merchantName || formData.businessName || SHOP_NAME);
   const liveUpiUri = upiIdValue && isUpiValid
     ? buildUpiUri(upiIdValue, previewMerchant, 1000, 'PREVIEW-SAMPLE')
     : null;

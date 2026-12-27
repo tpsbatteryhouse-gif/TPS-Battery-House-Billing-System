@@ -12,7 +12,7 @@ import {
 import { useAuth } from '../context/useAuth';
 import { ROLE_CONFIG } from '../utils/permissions';
 import { MOCK_USER } from '../data/mockData';
-import { SHOP_NAME } from '../utils/branding.js';
+import { SHOP_NAME, formatDisplayName } from '../utils/branding.js';
 
 export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
   const [copied, setCopied] = useState(false);
@@ -32,7 +32,7 @@ export default function UserProfileModal({ isOpen, onClose, onSignOut }) {
 
   if (!isOpen) return null;
 
-  const displayName = member?.displayName || user?.displayName || MOCK_USER.name;
+  const displayName = formatDisplayName(member?.displayName || user?.displayName, MOCK_USER.name);
   const email = member?.email || user?.email || MOCK_USER.email;
   const roleKey = member?.role || 'cashier';
   const roleCfg = ROLE_CONFIG[roleKey] || ROLE_CONFIG.cashier;

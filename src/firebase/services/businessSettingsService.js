@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Cloud Firestore Business Profile & Bank Settings Service
+ * TPS Power House — Cloud Firestore Business Profile & Bank Settings Service
  *
  * Scoped document: businesses/{businessId}/settings/business_profile
  * Enforces strict schema compliance with firestore.rules (isValidBusinessSettings).
@@ -296,7 +296,7 @@ export function sanitizeBusinessSettingsForFirestore(rawSettings, user = null, i
 
   // Optional string fields with length limits
   if (rawSettings.legalName !== undefined && rawSettings.legalName !== null) {
-    sanitized.legalName = String(rawSettings.legalName).trim().slice(0, 150);
+    sanitized.legalName = String(rawSettings.legalName).trim().slice(0, 150) || LEGAL_NAME;
   }
   if (rawSettings.businessType !== undefined && rawSettings.businessType !== null) {
     sanitized.businessType = String(rawSettings.businessType).trim().slice(0, 50);
@@ -399,7 +399,7 @@ export function sanitizeBusinessSettingsForFirestore(rawSettings, user = null, i
   }
 
   sanitized.bank = {
-    accountHolder: String(bankHolder).trim().slice(0, 150),
+    accountHolder: String(bankHolder).trim().slice(0, 150) || LEGAL_NAME,
     accountNumber: String(bankAccNo).trim().slice(0, 50),
     bankName: String(bankName).trim().slice(0, 100),
     branch: String(bankBranch).trim().slice(0, 100),
@@ -544,15 +544,17 @@ export function normalizeBusinessSettings(docData) {
   };
 
   // Show the current brand name for profiles stored under a legacy spelling.
-  // legalName and the bank account holder are deliberately left alone.
+  // legalName and the bank account holder fall back to LEGAL_NAME, never SHOP_NAME.
   merged.businessName = normalizeShopName(merged.businessName);
+  merged.legalName = String(merged.legalName || '').trim() || LEGAL_NAME;
+  merged.bank.accountHolder = String(merged.bank.accountHolder || '').trim() || LEGAL_NAME;
   merged.upi.merchantName = normalizeShopName(merged.upi.merchantName);
   merged.invoiceSettings.footerText = replaceLegacyShopName(merged.invoiceSettings.footerText);
 
   // Ensure flat compatibility properties match
   merged.bankName = merged.bank.bankName || docData.bankName || DEFAULT_BUSINESS_SETTINGS.bankName;
   merged.accountNo = merged.bank.accountNumber || docData.accountNo || DEFAULT_BUSINESS_SETTINGS.accountNo;
-  merged.accountName = merged.bank.accountHolder || docData.accountName || DEFAULT_BUSINESS_SETTINGS.accountName;
+  merged.accountName = String(merged.bank.accountHolder || docData.accountName || '').trim() || DEFAULT_BUSINESS_SETTINGS.accountName;
   merged.branch = merged.bank.branch || docData.branch || DEFAULT_BUSINESS_SETTINGS.branch;
   merged.ifsc = merged.bank.ifsc || docData.ifsc || DEFAULT_BUSINESS_SETTINGS.ifsc;
   merged.upiId = merged.upi.upiId || docData.upiId || DEFAULT_BUSINESS_SETTINGS.upiId;
@@ -578,7 +580,7 @@ export function createBusinessSnapshot(settings) {
 
   return {
     businessName: String(normalized.businessName || DEFAULT_BUSINESS_SETTINGS.businessName),
-    legalName: String(normalized.legalName || normalized.businessName || DEFAULT_BUSINESS_SETTINGS.legalName),
+    legalName: String(normalized.legalName || '').trim() || LEGAL_NAME,
     businessType: String(normalized.businessType || DEFAULT_BUSINESS_SETTINGS.businessType),
     address: String(normalized.address || DEFAULT_BUSINESS_SETTINGS.address),
     addressLine1: String(normalized.addressLine1 || DEFAULT_BUSINESS_SETTINGS.addressLine1),

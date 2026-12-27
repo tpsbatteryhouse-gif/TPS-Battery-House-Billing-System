@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Draft State & Dirty Tracking Utilities
+ * TPS Power House — Draft State & Dirty Tracking Utilities
  *
  * Provides deterministic hashing/snapshots of invoice form state to:
  * - Detect whether a draft has unsaved changes (dirty vs clean)

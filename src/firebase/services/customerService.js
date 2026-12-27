@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Cloud Firestore Customer Service
+ * TPS Power House — Cloud Firestore Customer Service
  *
  * Scoped collection: businesses/{businessId}/customers/{customerId}
  * Enforces strict schema compliance with firestore.rules (isValidCustomer).

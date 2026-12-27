@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { ROLES, ACCOUNT_STATUS } from '../utils/permissions.js';
+import { formatDisplayName, replaceLegacyShopName } from '../utils/branding.js';
 import {
   listStaffMembers,
   listPendingRegistrations,
@@ -263,7 +264,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
     try {
       setActionLoading(true);
       await updateStaffRole(businessId, targetMember.uid, roleDraft, user);
-      showToast(`Changed role for "${targetMember.displayName || targetMember.email}" to ${ROLE_CONFIGS[roleDraft]?.label || roleDraft}.`);
+      showToast(`Changed role for "${formatDisplayName(targetMember.displayName, targetMember.email)}" to ${ROLE_CONFIGS[roleDraft]?.label || roleDraft}.`);
       setRoleEditId('');
       await loadData();
     } catch (err) {
@@ -287,8 +288,8 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
       await updateStaffStatus(businessId, targetMember.uid, newStatus, user);
       showToast(
         isCurrentlyActive
-          ? `Switched off access for "${targetMember.displayName || targetMember.email}".`
-          : `Switched on access for "${targetMember.displayName || targetMember.email}".`
+          ? `Switched off access for "${formatDisplayName(targetMember.displayName, targetMember.email)}".`
+          : `Switched on access for "${formatDisplayName(targetMember.displayName, targetMember.email)}".`
       );
       await loadData();
     } catch (err) {
@@ -313,7 +314,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
         undefined,
         'Staff member removed by administrator'
       );
-      showToast(`Removed "${targetMember.displayName || targetMember.email}" from the team.`);
+      showToast(`Removed "${formatDisplayName(targetMember.displayName, targetMember.email)}" from the team.`);
       setConfirmId('');
       await loadData();
     } catch (err) {
@@ -336,7 +337,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
       setActionLoading(true);
       await approveStaffMember(businessId, req.uid, assignedRole, user);
       const roleLabel = ROLE_CONFIGS[assignedRole]?.label || assignedRole;
-      showToast(`Approved request for "${req.displayName || req.email}". Assigned ${roleLabel} role.`);
+      showToast(`Approved request for "${formatDisplayName(req.displayName, req.email)}". Assigned ${roleLabel} role.`);
       await loadData();
     } catch (err) {
       console.error('[StaffManagementView] Approve request failed:', err);
@@ -359,7 +360,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
         'Access request rejected by administrator.',
         user
       );
-      showToast(`Rejected access request for "${req.displayName || req.email}".`);
+      showToast(`Rejected access request for "${formatDisplayName(req.displayName, req.email)}".`);
       await loadData();
     } catch (err) {
       console.error('[StaffManagementView] Reject request failed:', err);
@@ -371,7 +372,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
 
   // Format activity log description
   const formatAuditLogText = (log) => {
-    if (log.notes && log.notes.trim()) return log.notes;
+    if (log.notes && log.notes.trim()) return replaceLegacyShopName(log.notes);
     switch (log.action) {
       case 'ROLE_CHANGED': {
         const prev = log.previousValue || 'previous role';
@@ -709,13 +710,13 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                       aria-hidden="true"
                       className="w-14 h-14 rounded-full bg-[#3A2D0C] border border-[#5C4513] text-[#FFC857] text-[20px] font-extrabold flex items-center justify-center flex-none"
                     >
-                      {getInitials(p.displayName || p.email)}
+                      {getInitials(formatDisplayName(p.displayName || p.name, p.email))}
                     </div>
 
                     <div className="flex-1 min-w-0 sm:min-w-[260px]">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="text-[21px] font-bold leading-tight text-[#F2EFE9]">
-                          {p.displayName || p.name || 'Staff Member'}
+                          {formatDisplayName(p.displayName || p.name, 'Staff Member')}
                         </span>
                         {isMe && (
                           <span className="px-3 py-0.5 rounded-full text-xs sm:text-sm font-bold text-[#FFC857] bg-[#2A2210]">
@@ -810,7 +811,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                   {isEditingRole && (
                     <div className="bg-[#12161B] border border-[#5C4513] rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 animate-fadeIn">
                       <div className="text-[17px] font-bold text-[#F2EFE9]">
-                        Choose a new role for {p.displayName || p.name || 'this member'}
+                        Choose a new role for {formatDisplayName(p.displayName || p.name, 'this member')}
                       </div>
                       <div className="flex flex-wrap gap-3.5">
                         {ROLE_OPTIONS.map((opt) => (
@@ -898,7 +899,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                   {isConfirming && (
                     <div className="flex flex-wrap items-center gap-3 sm:gap-4 bg-[#3A1714] border border-[#6B2B26] rounded-xl p-4 sm:p-4.5 animate-fadeIn">
                       <div className="flex-1 min-w-0 sm:min-w-[280px] text-[17px] font-semibold text-[#F2EFE9]">
-                        Remove {p.displayName || p.name}? They will no longer be able to open the app.
+                        Remove {formatDisplayName(p.displayName || p.name, 'this member')}? They will no longer be able to open the app.
                       </div>
                       <div className="flex items-center gap-2.5">
                         <button
@@ -975,13 +976,13 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                     aria-hidden="true"
                     className="w-14 h-14 rounded-full bg-[#262B33] text-[#D8D2C4] text-[19px] font-bold flex items-center justify-center flex-none"
                   >
-                    {getInitials(r.displayName || r.email)}
+                    {getInitials(formatDisplayName(r.displayName, r.email))}
                   </div>
 
                   <div className="flex-1 min-w-0 sm:min-w-[280px]">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <span className="text-[20px] font-bold text-[#F2EFE9]">
-                        {r.displayName || 'Google User'}
+                        {formatDisplayName(r.displayName, 'Google User')}
                       </span>
                       <span
                         style={{ color: statusFg, backgroundColor: statusBg }}
@@ -1007,7 +1008,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
                     {!isApproved && (
                       <>
                         <select
-                          aria-label={`Role for ${r.displayName || r.email}`}
+                          aria-label={`Role for ${formatDisplayName(r.displayName, r.email)}`}
                           value={pendingRoles[r.uid] || ROLES.CASHIER}
                           onChange={(e) =>
                             setPendingRoles((prev) => ({ ...prev, [r.uid]: e.target.value }))
@@ -1094,7 +1095,7 @@ export default function StaffManagementView({ business, onBackToDashboard }) {
 
                   <div className="flex-1 min-w-0 sm:min-w-[280px]">
                     <div className="text-[18px] font-bold text-[#F2EFE9]">
-                      {l.targetName || l.targetEmail || 'Staff Member'}
+                      {formatDisplayName(l.targetName, l.targetEmail || 'Staff Member')}
                     </div>
                     <div className="text-[15px] text-[#A8A294] break-all">
                       {l.targetEmail}

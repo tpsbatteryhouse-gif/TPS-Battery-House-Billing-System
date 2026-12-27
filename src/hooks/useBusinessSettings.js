@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — useBusinessSettings Custom Hook
+ * TPS Power House — useBusinessSettings Custom Hook
  *
  * Provides real-time synchronized business profile, bank details, UPI QR config,
  * and invoice defaults from Cloud Firestore (`businesses/{businessId}/settings/business_profile`).

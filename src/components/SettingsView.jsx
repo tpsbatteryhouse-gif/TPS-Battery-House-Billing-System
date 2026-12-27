@@ -20,7 +20,7 @@ import { buildUpiUri } from '../utils/gstCalculations.js';
 import { CANONICAL_PAYMENT_MODES } from '../utils/draftState.js';
 import UpiQrCode from './UpiQrCode.jsx';
 import AuditLogTab from './AuditLogTab.jsx';
-import { SHOP_NAME, LEGAL_NAME } from '../utils/branding.js';
+import { SHOP_NAME, LEGAL_NAME, normalizeShopName } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -175,8 +175,9 @@ export default function SettingsView({
   const isUpiValid = !upiIdValue || UPI_REGEX.test(upiIdValue);
 
   // Live UPI URI for QR Preview
-  const previewMerchant =
-    formData.upi?.merchantName || formData.businessName || SHOP_NAME;
+  const previewMerchant = normalizeShopName(
+    formData.upi?.merchantName || formData.businessName || SHOP_NAME
+  );
   const liveUpiUri =
     upiIdValue && isUpiValid
       ? buildUpiUri(upiIdValue, previewMerchant, 1000, 'PREVIEW-SAMPLE')
@@ -222,12 +223,12 @@ export default function SettingsView({
     try {
       const payload = {
         ...formData,
-        legalName: formData.legalName || formData.businessName,
+        legalName: formData.legalName?.trim() || LEGAL_NAME,
         gstin: gstinValue,
         bank: {
           ...(formData.bank || {}),
           ifsc: ifscValue,
-          accountHolder: formData.bank?.accountHolder || formData.businessName,
+          accountHolder: formData.bank?.accountHolder?.trim() || LEGAL_NAME,
         },
         upi: {
           ...(formData.upi || {}),
