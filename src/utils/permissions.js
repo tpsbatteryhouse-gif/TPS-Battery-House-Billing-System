@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Centralized Role-Based Access Control (RBAC) Permissions
+ * TPS Power House — Centralized Role-Based Access Control (RBAC) Permissions
  *
  * Enforces role definitions and granular capability checks across:
  * - Admin: Full operational & financial authority, settings & member management

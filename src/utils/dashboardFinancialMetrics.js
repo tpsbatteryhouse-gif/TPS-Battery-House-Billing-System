@@ -1,5 +1,5 @@
 /**
- * TPS BATTERY HOUSE — Centralized Dashboard Financial Aggregation & Reconciliation Engine
+ * TPS Power House — Centralized Dashboard Financial Aggregation & Reconciliation Engine
  *
  * Implements the Phase 5.3 Financial Precision Policy and Priority 1 Financial Metric Contract:
  * 1. Strict segregation of Issued vs Draft vs Cancelled invoices.

@@ -1,5 +1,5 @@
 /**
- * Centralized Category Configuration System for TPS BATTERYS HOUSE
+ * Centralized Category Configuration System for TPS Power House
  * Supports the four primary business lines: Battery, Inverter, Solar, and Services.
  */
 
@@ -363,7 +363,7 @@ export function normalizeInvoiceItem(item) {
 }
 
 /**
- * Pre-seeded Initial Product Catalog for TPS BATTERYS HOUSE
+ * Pre-seeded Initial Product Catalog for TPS Power House
  * Persisted in browser localStorage under 'tps_product_catalog'
  */
 export const INITIAL_PRODUCT_CATALOG = [
