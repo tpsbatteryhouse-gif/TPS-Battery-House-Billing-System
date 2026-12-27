@@ -784,24 +784,11 @@ async function writeIssuedInvoiceChange({ businessId, invoiceId, docRef, before,
   const label = before.invoiceNumber || invoiceId;
   const action = issuedInvoiceAction(before, after);
 
-  if (!user || user.role !== ADMIN_ROLE) {
-    await denyAndLog({
-      actor: user,
-      action: `${action}.denied`,
-      targetCollection: 'invoices',
-      targetId: invoiceId,
-      summary: `Tried to change issued bill ${label}: ${summary}`,
-      changedFields: fields,
-      message: 'Only the admin can change a bill after it is issued. Please contact the admin.',
-      businessId,
-      dbInstance,
-    });
-  }
-
   await commitAdminChange({
     actor: user,
     businessId,
     dbInstance,
+    deniedMessage: 'Only the admin can change a bill after it is issued. Please contact the admin.',
     entries: [{
       action,
       targetCollection: 'invoices',

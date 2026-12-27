@@ -20,6 +20,10 @@ import InvoicePaymentSection from './invoice/InvoicePaymentSection';
 import InvoiceMetadataSection from './invoice/InvoiceMetadataSection';
 import InvoiceSummary from './invoice/InvoiceSummary';
 
+// Fields only the admin can change (staff see the saved price and no discount/round-off)
+const ADMIN_ONLY_FIELDS = ['additionalDiscount', 'roundOffManual'];
+const ADMIN_ONLY_ITEM_FIELDS = ['rate', 'discount', 'gstRate', 'isTaxInclusive'];
+
 export default function InvoiceForm({
   invoice,
   setInvoice,
@@ -63,8 +67,6 @@ export default function InvoiceForm({
   const rolePerms = getPermissionsForRole(member?.role);
   const priceLocked = !rolePerms.canChangePrices;
   const canGiveDiscount = Boolean(rolePerms.canGiveDiscount);
-  const ADMIN_ONLY_FIELDS = ['additionalDiscount', 'roundOffManual'];
-  const ADMIN_ONLY_ITEM_FIELDS = ['rate', 'discount', 'gstRate', 'isTaxInclusive'];
 
   // Safe nested state updater supporting single key-path or atomic multi-field updates
   const updateField = (pathOrUpdates, value) => {

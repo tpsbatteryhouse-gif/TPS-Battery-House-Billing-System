@@ -12,7 +12,7 @@
  * - Idempotent background migration from legacy localStorage `tps_business_profile`.
  */
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   getBusinessSettings,
   subscribeToBusinessSettings,
@@ -27,14 +27,11 @@ import {
 } from '../firebase/services/businessSettingsService.js';
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
+import { useAuditActor } from './useAuditActor.js';
 
 export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled = true } = {}) {
-  const { user, member, permissions } = useAuth();
-  // Acting user for the audit log: uid + the role from the staff membership
-  const actor = useMemo(
-    () => (user ? { uid: user.uid, email: user.email, role: member?.role } : null),
-    [user, member?.role]
-  );
+  const { user, permissions } = useAuth();
+  const actor = useAuditActor();
 
   // 1. Synchronous initial state from localStorage cache
   const [settings, setSettings] = useState(() => {

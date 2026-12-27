@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   subscribeProducts,
   addProduct,
@@ -13,14 +13,11 @@ import {
 import { INITIAL_PRODUCT_CATALOG } from '../utils/categories.js';
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
+import { useAuditActor } from './useAuditActor.js';
 
 export function useProductCatalog(businessId = DEFAULT_BUSINESS_ID) {
-  const { user, member, permissions } = useAuth();
-  // Acting user for the audit log: uid + the role from the staff membership
-  const actor = useMemo(
-    () => (user ? { uid: user.uid, email: user.email, role: member?.role } : null),
-    [user, member?.role]
-  );
+  const { user, permissions } = useAuth();
+  const actor = useAuditActor();
 
   // 1. Synchronous initial state from localStorage (or seed presets) to prevent layout shift
   const [catalog, setCatalog] = useState(() => {

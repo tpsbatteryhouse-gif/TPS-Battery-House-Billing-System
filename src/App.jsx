@@ -36,6 +36,7 @@ import { DEFAULT_BUSINESS_ID, AUTH_STATUS } from './context/authConstants';
 import { useProductCatalog } from './hooks/useProductCatalog';
 import { useCustomers } from './hooks/useCustomers';
 import { useInvoices } from './hooks/useInvoices';
+import { useAuditActor } from './hooks/useAuditActor';
 import { useBusinessSettings } from './hooks/useBusinessSettings';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { SHOP_NAME, resolveInvoiceBusiness } from './utils/branding';
@@ -62,6 +63,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     refreshInvoices,
     peekNextInvoiceNumber,
   } = useInvoices(DEFAULT_BUSINESS_ID, business);
+  const actor = useAuditActor();
 
   // Current Active Invoice for Generator / Live Editor
   const [invoice, setInvoice] = useState(() => {
@@ -261,7 +263,6 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
 
     // Staff limits. Issued bills: admin only. New bills: saved prices, no discount, no manual round-off.
     // (The admin is trusted; staff attempts are recorded in the audit log.)
-    const actor = user && member?.role ? { uid: user.uid, role: member.role } : null;
     const lifecycleNow = getInvoiceLifecycle(invoice, invoices);
     if (lifecycleNow === 'issued_pending' || lifecycleNow === 'issued_final') {
       const originalDoc = invoices.find((i) => i && i.id && i.id === invoice.id) || invoice;
@@ -350,7 +351,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
       if (errorCode === 'permission-denied' && err?.name !== 'PermissionDeniedError') {
         // Firestore rules refused the write: record the attempt (best effort)
         logDeniedAttempt({
-          actor: user && member?.role ? { uid: user.uid, role: member.role } : null,
+          actor,
           action: 'invoice.save.denied',
           targetCollection: 'invoices',
           targetId: invoice?.id,
@@ -363,7 +364,7 @@ function AppContent({ business, setBusiness, onSaveBusinessSettings, settingsSyn
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, invoice, invoices, catalog, member, user, totals.netPayable, saveInvoice, showToast, setInvoices]);
+  }, [isSaving, invoice, invoices, catalog, member, actor, totals.netPayable, saveInvoice, showToast, setInvoices]);
 
   // Dedicated Draft & Issued Invoice Persistence Handler (Save for later)
   const handleSaveDraftInEditor = useCallback(async () => {

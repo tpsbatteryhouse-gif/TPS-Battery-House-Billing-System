@@ -85,15 +85,3 @@ export function checkBillForRole(role, invoice, catalog) {
     reason: violations.length ? `Not allowed: ${violations[0]}${violations.length > 1 ? ` (+${violations.length - 1} more)` : ''}` : '',
   };
 }
-
-/**
- * Strips discount and manual round-off so a non-admin bill can never carry them.
- * Used on the way out as a safety net; checkBillForRole is the user-facing gate.
- */
-export function stripAdminOnlyAdjustments(invoice) {
-  return {
-    ...invoice,
-    additionalDiscount: 0,
-    roundOffManual: null,
-  };
-}

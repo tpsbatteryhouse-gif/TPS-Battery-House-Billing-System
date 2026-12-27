@@ -34,7 +34,6 @@ import { DEFAULT_BUSINESS_ID } from '../../context/authConstants.js';
 
 export const AUDIT_COLLECTION = 'audit_logs';
 export const AUDIT_OUTCOME = Object.freeze({ ALLOWED: 'allowed', DENIED: 'denied' });
-export const AUDIT_TARGETS = Object.freeze(['invoices', 'products', 'settings']);
 
 const MAX_SUMMARY = 500;
 const MAX_FIELDS = 40;
@@ -147,6 +146,7 @@ export async function commitAdminChange({
   actor,
   entries,
   apply,
+  deniedMessage,
   businessId = DEFAULT_BUSINESS_ID,
   dbInstance = db,
 }) {
@@ -157,8 +157,9 @@ export async function commitAdminChange({
       action: `${first?.action || 'change'}.denied`,
       targetCollection: first?.targetCollection,
       targetId: first?.targetId,
-      summary: `Blocked: only the admin can do this. ${first?.summary || ''}`,
+      summary: `Blocked (admin only): ${first?.summary || ''}`,
       changedFields: first?.changedFields,
+      message: deniedMessage,
       businessId,
       dbInstance,
     });
