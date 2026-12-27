@@ -20,7 +20,7 @@ import { buildUpiUri } from '../utils/gstCalculations.js';
 import { CANONICAL_PAYMENT_MODES } from '../utils/draftState.js';
 import UpiQrCode from './UpiQrCode.jsx';
 import AuditLogTab from './AuditLogTab.jsx';
-import { SHOP_NAME, LEGAL_NAME } from '../utils/branding.js';
+import { SHOP_NAME, LEGAL_NAME, getShopName } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -175,8 +175,7 @@ export default function SettingsView({
   const isUpiValid = !upiIdValue || UPI_REGEX.test(upiIdValue);
 
   // Live UPI URI for QR Preview
-  const previewMerchant =
-    formData.upi?.merchantName || formData.businessName || SHOP_NAME;
+  const previewMerchant = getShopName(formData);
   const liveUpiUri =
     upiIdValue && isUpiValid
       ? buildUpiUri(upiIdValue, previewMerchant, 1000, 'PREVIEW-SAMPLE')
@@ -222,12 +221,12 @@ export default function SettingsView({
     try {
       const payload = {
         ...formData,
-        legalName: formData.legalName || formData.businessName,
+        legalName: formData.legalName?.trim() || LEGAL_NAME,
         gstin: gstinValue,
         bank: {
           ...(formData.bank || {}),
           ifsc: ifscValue,
-          accountHolder: formData.bank?.accountHolder || formData.businessName,
+          accountHolder: formData.bank?.accountHolder?.trim() || LEGAL_NAME,
         },
         upi: {
           ...(formData.upi || {}),
@@ -876,14 +875,12 @@ export default function SettingsView({
 
                     <div>
                       <label className="block text-[15px] font-semibold text-[#F2EFE9] mb-1.5">
-                        Merchant Display Name
+                        Merchant Display Name (same as Store Name)
                       </label>
                       <input
                         type="text"
-                        disabled={!canEdit}
-                        value={formData.upi?.merchantName || formData.businessName || ''}
-                        onChange={(e) => handleUpiChange('merchantName', e.target.value)}
-                        placeholder={SHOP_NAME}
+                        disabled
+                        value={previewMerchant}
                         className="w-full h-[52px] px-4 text-[17px] text-[#F2EFE9] bg-[#0F1216] border border-[#7A7568]/60 focus:border-[#F2A516] rounded-xl outline-none placeholder-[#9A9486] transition-colors disabled:opacity-60"
                       />
                     </div>

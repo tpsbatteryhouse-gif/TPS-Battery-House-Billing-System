@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Cloud Firestore Product Service
+ * TPS Power House — Cloud Firestore Product Service
  *
  * Scoped collection: businesses/{businessId}/products/{productId}
  * Enforces schema compliance with firestore.rules (isValidProduct).

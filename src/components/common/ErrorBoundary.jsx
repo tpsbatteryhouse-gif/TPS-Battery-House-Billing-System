@@ -3,7 +3,7 @@ import { AlertTriangle, RefreshCw, Home, Trash2, ChevronDown, ChevronUp } from '
 import { SHOP_NAME } from '../../utils/branding.js';
 
 /**
- * TPS Battery House — Application-Level React Error Boundary
+ * TPS Power House — Application-Level React Error Boundary
  *
  * Catches any unhandled React render errors, lifecycle errors, or missing hook imports.
  * Displays a helpful, responsive, branded recovery interface instead of a blank white screen.

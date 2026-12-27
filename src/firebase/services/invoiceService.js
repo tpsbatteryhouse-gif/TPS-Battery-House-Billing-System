@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Cloud Firestore Invoice Service
+ * TPS Power House — Cloud Firestore Invoice Service
  *
  * Scoped collection: businesses/{businessId}/invoices/{invoiceId}
  * Counter document:  businesses/{businessId}/counters/invoices

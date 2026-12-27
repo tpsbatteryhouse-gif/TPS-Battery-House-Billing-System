@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Safe, Idempotent Catalog Migration
+ * TPS Power House — Safe, Idempotent Catalog Migration
  *
  * Migrates existing catalog products from browser localStorage (`tps_product_catalog`)
  * to Cloud Firestore under `businesses/{businessId}/products/{productId}`.

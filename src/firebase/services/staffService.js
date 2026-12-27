@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Staff Management & Administration Service
+ * TPS Power House — Staff Management & Administration Service
  *
  * Handles staff membership directory, pending access approvals,
  * role management with last-admin protection, account status management

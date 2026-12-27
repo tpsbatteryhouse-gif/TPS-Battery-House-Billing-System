@@ -4,7 +4,7 @@ import { useAuth } from '../../context/useAuth';
 import { AUTH_STATUS } from '../../context/authConstants';
 import LoginPage from './LoginPage';
 import UnauthorizedPage from './UnauthorizedPage';
-import { SHOP_NAME } from '../../utils/branding.js';
+import { getShopName } from '../../utils/branding.js';
 
 export default function ProtectedRoute({ children, business }) {
   const { user, authStatus, signOutUser, refreshMembership } = useAuth();
@@ -46,7 +46,7 @@ export default function ProtectedRoute({ children, business }) {
               <span>
                 {authStatus === AUTH_STATUS.CHECKING_AUTHORIZATION
                   ? 'Verifying staff membership...'
-                  : `Connecting to ${SHOP_NAME}...`}
+                  : `Connecting to ${getShopName(business)}...`}
               </span>
             </div>
             <p className="text-xs text-slate-400">

@@ -4,6 +4,7 @@ import { fetchAuditLogs, AUDIT_OUTCOME } from '../firebase/services/auditService
 import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
 import { actionLabel } from '../utils/auditLabels.js';
+import { replaceLegacyShopName } from '../utils/branding.js';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -130,7 +131,7 @@ export default function AuditLogTab() {
                     </td>
                     <td className="px-4 py-3 text-[#F2EFE9] max-w-[420px]">
                       <div className="font-semibold">{actionLabel(e.action)}</div>
-                      {e.summary && <div className="text-[#A8A294] break-words">{e.summary}</div>}
+                      {e.summary && <div className="text-[#A8A294] break-words">{replaceLegacyShopName(e.summary)}</div>}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span

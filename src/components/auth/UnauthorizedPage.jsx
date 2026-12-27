@@ -20,7 +20,7 @@ import {
   getPendingRegistration,
   submitPendingRegistration,
 } from '../../firebase/services/staffService';
-import { SHOP_NAME } from '../../utils/branding.js';
+import { SHOP_NAME, formatDisplayName } from '../../utils/branding.js';
 
 export default function UnauthorizedPage({ business }) {
   const { user, authStatus, signOutUser, refreshMembership } = useAuth();
@@ -138,18 +138,18 @@ export default function UnauthorizedPage({ business }) {
             {user?.photoURL ? (
               <img
                 src={user.photoURL}
-                alt={user.displayName || 'Google User'}
+                alt={formatDisplayName(user.displayName, 'Google User')}
                 className="w-11 h-11 rounded-full border border-slate-700 object-cover shrink-0"
               />
             ) : (
               <div className="w-11 h-11 rounded-full bg-amber-500 text-slate-950 font-bold flex items-center justify-center text-sm shrink-0">
-                {(user?.displayName || user?.email || 'U').slice(0, 2).toUpperCase()}
+                {formatDisplayName(user?.displayName, user?.email || 'U').slice(0, 2).toUpperCase()}
               </div>
             )}
 
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-white truncate">
-                {user?.displayName || 'Google User'}
+                {formatDisplayName(user?.displayName, 'Google User')}
               </p>
               <p className="text-xs text-slate-400 truncate">{user?.email}</p>
             </div>

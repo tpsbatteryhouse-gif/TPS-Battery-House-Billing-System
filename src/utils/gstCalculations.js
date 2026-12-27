@@ -586,7 +586,7 @@ export function calculateInvoiceTotals(invoice, businessStateCode = '32') {
 
 /**
  * Builds standard UPI Payment URI compatible with GPay, PhonePe, Paytm, BHIM, etc.
- * Example: upi://pay?pa=9846830532@okaxis&pn=TPS%20BATTERYS%20HOUSE&am=20000.00&cu=INR&tn=Invoice%20TPS/2026-27/001
+ * Example: upi://pay?pa=9846830532@okaxis&pn=TPS%20Power%20House&am=20000.00&cu=INR&tn=Invoice%20TPS/2026-27/001
  */
 export function buildUpiUri(upiId, businessName, amount, invoiceNumber) {
   if (!upiId) return '';

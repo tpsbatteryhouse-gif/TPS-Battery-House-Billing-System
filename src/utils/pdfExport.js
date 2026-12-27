@@ -33,8 +33,8 @@ export async function generateVectorPdf(invoice, businessInput, invoiceCopy = 'O
   }
   const payableAmount = totals.netPayable;
   const upiUri = buildUpiUri(
-    business?.upiId,
-    business?.businessName,
+    business?.upi?.upiId || business?.upiId,
+    business?.upi?.merchantName || business?.businessName,
     payableAmount,
     invoice.invoiceNumber
   );

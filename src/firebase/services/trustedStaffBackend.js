@@ -1,5 +1,5 @@
 /**
- * TPS Battery House — Trusted Staff Backend Service
+ * TPS Power House — Trusted Staff Backend Service
  *
  * Implements server-side, transactional guarantees for:
  * 1. Last Active Administrator Protection (concurrency-safe via Firestore transactions)
