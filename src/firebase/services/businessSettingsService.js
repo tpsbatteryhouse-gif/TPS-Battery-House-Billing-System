@@ -19,6 +19,7 @@ import { db } from '../firebase.js';
 import { DEFAULT_BUSINESS_ID } from '../../context/authConstants.js';
 import { DEFAULT_BUSINESS } from '../../utils/defaults.js';
 import { SHOP_NAME, LEGAL_NAME, normalizeShopName, replaceLegacyShopName } from '../../utils/branding.js';
+import { commitAdminChange, describeChange } from './auditService.js';
 
 export const SETTINGS_DOC_ID = 'business_profile';
 export const FINANCIAL_SETTINGS_DOC_ID = 'financial_details';
@@ -775,21 +776,60 @@ export async function updateBusinessSettings(
     const docRef = doc(dbInstance, 'businesses', businessId, 'settings', SETTINGS_DOC_ID);
     const sanitized = sanitizeBusinessSettingsForFirestore(settingsData, user, true);
 
-    await setDoc(docRef, sanitized, { merge: true });
-
-    // Also persist restricted financial details into settings/financial_details
+    // Restricted financial details (settings/financial_details) are written in the SAME batch
+    // as the profile, each with its own audit entry. If the bank block is invalid it is skipped
+    // (as before) and the profile still saves.
+    let financialSanitized = null;
     if (settingsData.bank || settingsData.accountNo || settingsData.accountNumber || settingsData.bankName) {
       try {
-        await updateFinancialDetails(
-          businessId,
-          settingsData.bank || settingsData,
-          user,
-          dbInstance
-        );
+        financialSanitized = sanitizeFinancialDetailsForFirestore(settingsData.bank || settingsData, user, true);
       } catch (finErr) {
         console.warn('[BusinessSettingsService] Non-critical warning updating financial details:', finErr.message);
       }
     }
+
+    // Field NAMES only go into the log: bank/UPI/phone values are never copied.
+    const [profileSnap, financialSnap] = await Promise.all([
+      getDoc(docRef),
+      financialSanitized
+        ? getDoc(doc(dbInstance, 'businesses', businessId, 'settings', FINANCIAL_SETTINGS_DOC_ID))
+        : Promise.resolve(null),
+    ]);
+    const profileChange = describeChange(profileSnap.exists() ? profileSnap.data() : {}, sanitized);
+    const entries = [{
+      action: 'settings.update',
+      targetCollection: 'settings',
+      targetId: SETTINGS_DOC_ID,
+      summary: `Business profile changed: ${profileChange.fields.join(', ') || 'no field changes'}`,
+      changedFields: profileChange.fields,
+    }];
+    if (financialSanitized) {
+      const finChange = describeChange(financialSnap?.exists() ? financialSnap.data() : {}, financialSanitized);
+      entries.push({
+        action: 'settings.bankUpdate',
+        targetCollection: 'settings',
+        targetId: FINANCIAL_SETTINGS_DOC_ID,
+        summary: `Bank details changed: ${finChange.fields.join(', ') || 'no field changes'}`,
+        changedFields: finChange.fields,
+      });
+    }
+
+    await commitAdminChange({
+      actor: user,
+      businessId,
+      dbInstance,
+      entries,
+      apply: (batch) => {
+        batch.set(docRef, sanitized, { merge: true });
+        if (financialSanitized) {
+          batch.set(
+            doc(dbInstance, 'businesses', businessId, 'settings', FINANCIAL_SETTINGS_DOC_ID),
+            financialSanitized,
+            { merge: true }
+          );
+        }
+      },
+    });
 
     return normalizeBusinessSettings(sanitized);
   } catch (error) {

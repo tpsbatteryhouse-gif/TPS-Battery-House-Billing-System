@@ -12,7 +12,7 @@
  * - Idempotent background migration from legacy localStorage `tps_business_profile`.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   getBusinessSettings,
   subscribeToBusinessSettings,
@@ -29,7 +29,12 @@ import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
 
 export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled = true } = {}) {
-  const { user, permissions } = useAuth();
+  const { user, member, permissions } = useAuth();
+  // Acting user for the audit log: uid + the role from the staff membership
+  const actor = useMemo(
+    () => (user ? { uid: user.uid, email: user.email, role: member?.role } : null),
+    [user, member?.role]
+  );
 
   // 1. Synchronous initial state from localStorage cache
   const [settings, setSettings] = useState(() => {
@@ -175,7 +180,7 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled 
       setIsSaving(true);
       setError(null);
       try {
-        const updated = await updateBusinessSettings(businessId, newSettingsData, user);
+        const updated = await updateBusinessSettings(businessId, newSettingsData, actor);
         setSettings(updated);
         try {
           localStorage.setItem(BUSINESS_PROFILE_STORAGE_KEY, JSON.stringify(updated));
@@ -190,7 +195,7 @@ export function useBusinessSettings(businessId = DEFAULT_BUSINESS_ID, { enabled 
         throw err;
       }
     },
-    [businessId, user]
+    [businessId, actor]
   );
 
   // 6. Manual refresh

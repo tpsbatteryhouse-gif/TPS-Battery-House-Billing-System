@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   subscribeProducts,
   addProduct,
@@ -15,7 +15,12 @@ import { DEFAULT_BUSINESS_ID } from '../context/authConstants.js';
 import { useAuth } from '../context/useAuth.js';
 
 export function useProductCatalog(businessId = DEFAULT_BUSINESS_ID) {
-  const { user, permissions } = useAuth();
+  const { user, member, permissions } = useAuth();
+  // Acting user for the audit log: uid + the role from the staff membership
+  const actor = useMemo(
+    () => (user ? { uid: user.uid, email: user.email, role: member?.role } : null),
+    [user, member?.role]
+  );
 
   // 1. Synchronous initial state from localStorage (or seed presets) to prevent layout shift
   const [catalog, setCatalog] = useState(() => {
@@ -99,20 +104,20 @@ export function useProductCatalog(businessId = DEFAULT_BUSINESS_ID) {
     async (productData) => {
       const isExisting = catalog.some((p) => p.id === productData.id);
       if (isExisting) {
-        return await updateProduct(businessId, productData.id, productData, user);
+        return await updateProduct(businessId, productData.id, productData, actor);
       } else {
-        return await addProduct(businessId, productData, user);
+        return await addProduct(businessId, productData, actor);
       }
     },
-    [businessId, catalog, user]
+    [businessId, catalog, actor]
   );
 
   // 5. Delete product
   const removeProduct = useCallback(
     async (productId) => {
-      return await deleteProduct(businessId, productId);
+      return await deleteProduct(businessId, productId, actor);
     },
-    [businessId]
+    [businessId, actor]
   );
 
   // 6. Manual refresh / retry

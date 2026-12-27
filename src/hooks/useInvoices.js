@@ -177,9 +177,10 @@ export function useInvoices(businessId = DEFAULT_BUSINESS_ID, businessConfig = {
   // 6. Delete Invoice (Admin only)
   const removeInvoice = useCallback(
     async (invoiceId) => {
-      return await deleteInvoice(businessId, invoiceId);
+      const authUser = user ? { ...user, role: member?.role, status: member?.status } : null;
+      return await deleteInvoice(businessId, invoiceId, undefined, authUser);
     },
-    [businessId]
+    [businessId, user, member]
   );
 
   // 7. Manual refresh / retry
