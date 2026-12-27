@@ -23,6 +23,8 @@ export default function InvoiceItemsSection({
   onUpdateField,
   validationErrors = [],
   itemErrors = {},
+  priceLocked = false,
+  canGiveDiscount = true,
 }) {
   const [discountOpen, setDiscountOpen] = useState(false);
   const [exchangeOpen, setExchangeOpen] = useState(false);
@@ -173,6 +175,7 @@ export default function InvoiceItemsSection({
               isOnlyItem={false}
               isInterstate={isInterstate}
               errors={itemErrors[index]}
+              priceLocked={priceLocked}
             />
           ))
         )}
@@ -247,8 +250,12 @@ export default function InvoiceItemsSection({
 
       {/* Discounts & Old Battery Scrap Exchange */}
       <div className="mt-5 pt-5 border-t border-[#2A3039] space-y-3">
-        {/* Discount Toggle & Field */}
-        {showDiscount ? (
+        {/* Discount Toggle & Field (admin only) */}
+        {!canGiveDiscount ? (
+          <p className="text-sm text-[#A8A294] m-0">
+            Discounts are given by the admin only. Contact the admin if the customer needs one.
+          </p>
+        ) : showDiscount ? (
           <div className="flex flex-wrap items-center gap-3 sm:gap-5">
             <label htmlFor="f-disc" className="text-base sm:text-lg font-semibold text-[#F2EFE9] flex-1 min-w-[200px]">
               Discount to give (₹)

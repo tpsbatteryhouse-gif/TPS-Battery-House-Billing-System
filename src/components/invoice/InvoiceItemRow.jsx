@@ -21,6 +21,7 @@ export default function InvoiceItemRow({
   _isOnlyItem = false,
   isInterstate = false,
   errors = [],
+  priceLocked = false,
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -132,6 +133,9 @@ export default function InvoiceItemRow({
             inputMode="decimal"
             step="any"
             value={item.rate === 0 ? '' : item.rate}
+            readOnly={priceLocked}
+            aria-readonly={priceLocked || undefined}
+            title={priceLocked ? 'Saved price. Only the admin can change it.' : undefined}
             onChange={(e) => handlePriceChange(e.target.value)}
             placeholder="0"
             className="inv-fld w-28 sm:w-32 h-11 sm:h-12 text-base sm:text-lg font-bold font-mono px-3"
@@ -209,6 +213,7 @@ export default function InvoiceItemRow({
             </label>
             <select
               value={item.gstRate ?? categoryCfg.defaultGstRate}
+              disabled={priceLocked}
               onChange={(e) => onUpdateItem(index, 'gstRate', Number(e.target.value))}
               className="w-full bg-[#0F1216] border border-[#7A7568] rounded-lg px-2.5 py-2 text-xs text-[#F2EFE9]"
             >
@@ -227,6 +232,7 @@ export default function InvoiceItemRow({
             </label>
             <select
               value={item.isTaxInclusive ? 'inclusive' : 'exclusive'}
+              disabled={priceLocked}
               onChange={(e) => onUpdateItem(index, 'isTaxInclusive', e.target.value === 'inclusive')}
               className="w-full bg-[#0F1216] border border-[#7A7568] rounded-lg px-2.5 py-2 text-xs text-[#F2EFE9]"
             >

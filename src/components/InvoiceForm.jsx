@@ -6,7 +6,7 @@ import {
 } from '../utils/categories';
 import { calculateInvoiceTotals, validateInvoiceBeforePrint } from '../utils/gstCalculations';
 import { getInvoiceLifecycle } from '../utils/draftState';
-import { canUserEditIssuedInvoice } from '../utils/permissions';
+import { canUserEditIssuedInvoice, getPermissionsForRole } from '../utils/permissions';
 import { generateId } from '../utils/idGenerator';
 import { INVOICE_STATUSES } from '../data/mockData';
 import CatalogItemPickerModal from './CatalogItemPickerModal';
@@ -36,6 +36,7 @@ export default function InvoiceForm({
   _isSaved = false,
   onPreview,
   onPrint,
+  onPrintSaved,
   onDownloadPdf,
   onShareWhatsApp,
   onOpenSettings,
@@ -58,14 +59,24 @@ export default function InvoiceForm({
   const editPermission = isPersistedIssued ? canUserEditIssuedInvoice(member, invoice) : { allowed: true };
   const isEditLocked = isPersistedIssued && !editPermission.allowed;
 
+  // Only the admin can change prices or give discounts / manual round-off.
+  const rolePerms = getPermissionsForRole(member?.role);
+  const priceLocked = !rolePerms.canChangePrices;
+  const canGiveDiscount = Boolean(rolePerms.canGiveDiscount);
+  const ADMIN_ONLY_FIELDS = ['additionalDiscount', 'roundOffManual'];
+  const ADMIN_ONLY_ITEM_FIELDS = ['rate', 'discount', 'gstRate', 'isTaxInclusive'];
+
   // Safe nested state updater supporting single key-path or atomic multi-field updates
   const updateField = (pathOrUpdates, value) => {
     setInvoice((prev) => {
       const copy = { ...prev };
-      const updates =
+      const rawUpdates =
         typeof pathOrUpdates === 'string'
           ? { [pathOrUpdates]: value }
           : (pathOrUpdates && typeof pathOrUpdates === 'object' ? pathOrUpdates : {});
+      const updates = Object.fromEntries(
+        Object.entries(rawUpdates).filter(([k]) => canGiveDiscount || !ADMIN_ONLY_FIELDS.includes(k))
+      );
 
       for (const [path, val] of Object.entries(updates)) {
         const keys = path.split('.');
@@ -140,6 +151,8 @@ export default function InvoiceForm({
         isTaxInclusive: preset.isTaxInclusive !== undefined ? Boolean(preset.isTaxInclusive) : false,
         gstRate: preset.gstRate !== undefined && preset.gstRate !== null && preset.gstRate !== '' ? Number(preset.gstRate) : (catCfg.defaultGstRate ?? 28),
         discount: 0,
+        // Link to the saved catalog item so the saved price can be verified
+        ...(preset.id ? { productId: preset.id } : {}),
       };
 
       setInvoice((prev) => ({
@@ -179,6 +192,7 @@ export default function InvoiceForm({
 
   // Update line item field safely
   const updateItem = (index, field, value) => {
+    if (priceLocked && ADMIN_ONLY_ITEM_FIELDS.includes(field)) return;
     setInvoice((prev) => {
       const items = [...(prev.items || [])];
       if (items[index]) {
@@ -346,6 +360,8 @@ export default function InvoiceForm({
             onUpdateField={updateField}
             validationErrors={validationErrors}
             itemErrors={itemErrors}
+            priceLocked={priceLocked}
+            canGiveDiscount={canGiveDiscount}
           />
 
           {/* Step 3: How is the customer paying? */}
@@ -371,6 +387,7 @@ export default function InvoiceForm({
             onSaveDraft={handleSaveDraft}
             onPreview={onPreview}
             onPrint={handlePrintValidated}
+            onPrintSaved={onPrintSaved}
             onDownloadPdf={handleDownloadPdfValidated}
             onShareWhatsApp={onShareWhatsApp}
             isPrinting={isPrinting}

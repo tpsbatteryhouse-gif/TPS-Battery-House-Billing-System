@@ -12,12 +12,14 @@ import {
   Trash2,
   CheckCircle2,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth.js';
 import { DEFAULT_BUSINESS_SETTINGS } from '../firebase/services/businessSettingsService.js';
 import { buildUpiUri } from '../utils/gstCalculations.js';
 import { CANONICAL_PAYMENT_MODES } from '../utils/draftState.js';
 import UpiQrCode from './UpiQrCode.jsx';
+import AuditLogTab from './AuditLogTab.jsx';
 import { SHOP_NAME, LEGAL_NAME } from '../utils/branding.js';
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -436,9 +438,27 @@ export default function SettingsView({
               <FileText className="w-4 h-4" />
               <span>4. Invoice Settings</span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'audit'}
+              onClick={() => setActiveTab('audit')}
+              className={`flex items-center gap-2 py-3.5 px-4 text-[16px] font-semibold border-b-2 transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+                activeTab === 'audit'
+                  ? 'border-[#F2A516] text-[#FFC857] bg-[#3A2D0C]/40'
+                  : 'border-transparent text-[#A8A294] hover:text-[#F2EFE9] hover:bg-[#20262E]/40'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Audit Log</span>
+            </button>
           </div>
 
           {/* Form Body Container */}
+          {activeTab === 'audit' ? (
+            <AuditLogTab />
+          ) : (
           <form onSubmit={handleSave} className="p-6 sm:p-8 flex flex-col gap-6">
             {/* ========================================================= */}
             {/* TAB 1: BUSINESS INFO */}
@@ -1074,6 +1094,7 @@ export default function SettingsView({
               </div>
             </div>
           </form>
+          )}
         </div>
       </div>
     </div>

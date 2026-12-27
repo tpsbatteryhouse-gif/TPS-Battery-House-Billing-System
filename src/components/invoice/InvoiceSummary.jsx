@@ -17,6 +17,7 @@ export default function InvoiceSummary({
   onSaveDraft,
   onPreview,
   onPrint,
+  onPrintSaved,
   onDownloadPdf,
   onShareWhatsApp,
   isPrinting = false,
@@ -71,6 +72,11 @@ export default function InvoiceSummary({
         saved.paymentStatus !== 'Draft' &&
         (saved.invoiceNumber.startsWith('DRAFT') || saved.invoiceNumber.endsWith('/000') || !saved.invoiceNumber.includes('/'))
       ) {
+        return;
+      }
+      // Print the SAVED bill (final number), not the editor state from before the save.
+      if (onPrintSaved) {
+        onPrintSaved(saved);
         return;
       }
     }
